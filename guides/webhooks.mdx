@@ -1,0 +1,236 @@
+---
+title: "Webhooks"
+description: "Receive real-time event notifications from the Veloris Platform via HTTP webhooks."
+---
+
+Webhooks let you subscribe to Veloris events and receive HTTP `POST` requests to your endpoint whenever those events occur. Use webhooks to trigger deployments, update CMDBs, sync incident management tools, or build custom automation.
+
+## Supported events
+
+| Event | Description |
+|-------|-------------|
+| `network.created` | A new VNet was created |
+| `network.active` | A VNet reached `active` status |
+| `network.deleted` | A VNet was deleted |
+| `peering.active` | A peering connection is established |
+| `peering.deleted` | A peering connection was removed |
+| `alert.firing` | An alert rule transitioned to `firing` |
+| `alert.resolved` | An alert rule transitioned to `resolved` |
+| `incident.created` | An incident was opened |
+| `incident.updated` | An incident's status or severity changed |
+| `incident.resolved` | An incident was closed |
+| `token.expiring` | An API token will expire within 7 days |
+
+## Create a webhook endpoint
+
+```bash
+curl -X POST https://api.veloris.io/v1/webhooks \
+  -H "Authorization: Bearer $VELORIS_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "ci-cd-pipeline",
+    "url": "https://hooks.yourcompany.com/veloris",
+    "events": ["network.active", "alert.firing", "alert.resolved"],
+    "secret": "wh_sec_your_signing_secret"
+  }'
+```
+
+**Response:**
+
+```json
+{
+  "id": "wh_01j8kp3m4n5o6p7q8r9s0t1u",
+  "name": "ci-cd-pipeline",
+  "url": "https://hooks.yourcompany.com/veloris",
+  "events": ["network.active", "alert.firing", "alert.resolved"],
+  "enabled": true,
+  "created_at": "2025-04-13T10:00:00Z"
+}
+```
+
+<Warning>
+  Store the `secret` in a secrets manager. Veloris never returns it after the initial response.
+</Warning>
+
+## Webhook payload
+
+All events share a common envelope:
+
+```json
+{
+  "id": "evt_01j8kp3m4n5o6p7q8r9s0t1u",
+  "type": "alert.firing",
+  "created_at": "2025-04-13T10:00:00Z",
+  "workspace_id": "ws_01j8xxxx",
+  "data": { ... }
+}
+```
+
+### `alert.firing` payload
+
+```json
+{
+  "id": "evt_01j8xxxx",
+  "type": "alert.firing",
+  "created_at": "2025-04-13T10:00:00Z",
+  "workspace_id": "ws_01j8xxxx",
+  "data": {
+    "alert_id": "alert_01j8xxxx",
+    "name": "High error rate",
+    "severity": "critical",
+    "expr": "rate(http_errors_total[5m]) / rate(http_requests_total[5m]) > 0.05",
+    "labels": { "team": "platform", "job": "api" },
+    "annotations": {
+      "summary": "Error rate above 5% for api",
+      "description": "Error rate is 7.23%. Investigate at https://app.veloris.io/explore."
+    },
+    "fired_at": "2025-04-13T10:00:00Z"
+  }
+}
+```
+
+### `network.active` payload
+
+```json
+{
+  "id": "evt_01j8yyyy",
+  "type": "network.active",
+  "created_at": "2025-04-13T10:00:30Z",
+  "workspace_id": "ws_01j8xxxx",
+  "data": {
+    "network_id": "vnet_01j8xxxx",
+    "name": "prod-us-east",
+    "region": "us-east-1",
+    "cidr": "10.0.0.0/16",
+    "cloud_provider": "aws"
+  }
+}
+```
+
+## Verifying webhook signatures
+
+Veloris signs every webhook request with an HMAC-SHA256 signature using your endpoint's secret. Always verify the signature before processing the event.
+
+The signature is included in the `Veloris-Signature` header:
+
+```
+Veloris-Signature: t=1712000000,v1=abc123def456...
+```
+
+The header contains:
+- `t` — Unix timestamp of the request
+- `v1` — HMAC-SHA256 signature
+
+### Verification algorithm
+
+1. Extract `t` and `v1` from the header.
+2. Construct the signed payload: `{t}.{raw request body}`
+3. Compute `HMAC-SHA256(secret, signed_payload)`.
+4. Compare your computed signature against `v1`.
+5. Reject requests where `|current_time - t| > 300` seconds (replay protection).
+
+### Verification examples
+
+<Tabs>
+  <Tab title="Python">
+    ```python
+    import hashlib
+    import hmac
+    import time
+
+    def verify_webhook(payload: bytes, header: str, secret: str) -> bool:
+        parts = dict(p.split("=", 1) for p in header.split(","))
+        timestamp = parts.get("t", "")
+        signature = parts.get("v1", "")
+
+        # Replay attack protection: reject if >5 minutes old
+        if abs(time.time() - int(timestamp)) > 300:
+            return False
+
+        signed_payload = f"{timestamp}.{payload.decode('utf-8')}"
+        expected = hmac.new(
+            secret.encode(),
+            signed_payload.encode(),
+            hashlib.sha256,
+        ).hexdigest()
+
+        return hmac.compare_digest(expected, signature)
+    ```
+  </Tab>
+  <Tab title="Node.js">
+    ```typescript
+    import crypto from "crypto";
+
+    function verifyWebhook(
+      payload: string,
+      header: string,
+      secret: string
+    ): boolean {
+      const parts = Object.fromEntries(
+        header.split(",").map((p) => p.split("="))
+      );
+      const timestamp = parts["t"];
+      const signature = parts["v1"];
+
+      // Replay attack protection
+      if (Math.abs(Date.now() / 1000 - Number(timestamp)) > 300) {
+        return false;
+      }
+
+      const signed = `${timestamp}.${payload}`;
+      const expected = crypto
+        .createHmac("sha256", secret)
+        .update(signed)
+        .digest("hex");
+
+      return crypto.timingSafeEqual(
+        Buffer.from(expected),
+        Buffer.from(signature)
+      );
+    }
+    ```
+  </Tab>
+</Tabs>
+
+## Retry behavior
+
+If your endpoint returns a non-`2xx` status code or times out (>30 seconds), Veloris retries the delivery with exponential backoff:
+
+| Attempt | Delay |
+|---------|-------|
+| 1 | Immediate |
+| 2 | 5 seconds |
+| 3 | 30 seconds |
+| 4 | 5 minutes |
+| 5 | 30 minutes |
+
+After 5 failed attempts, the event is marked as undeliverable and the webhook endpoint is automatically disabled. Re-enable it from the dashboard or via API after fixing your endpoint.
+
+## Testing webhooks
+
+Use the dashboard to send test events to your endpoint, or trigger a test delivery via API:
+
+```bash
+curl -X POST https://api.veloris.io/v1/webhooks/wh_01j8xxxx/test \
+  -H "Authorization: Bearer $VELORIS_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{ "event_type": "alert.firing" }'
+```
+
+## Managing webhooks
+
+```bash
+# List webhooks
+curl https://api.veloris.io/v1/webhooks \
+  -H "Authorization: Bearer $VELORIS_TOKEN"
+
+# Disable a webhook
+curl -X PATCH https://api.veloris.io/v1/webhooks/wh_01j8xxxx \
+  -H "Authorization: Bearer $VELORIS_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{ "enabled": false }'
+
+# Delete a webhook
+curl -X DELETE https://api.veloris.io/v1/webhooks/wh_01j8xxxx \
+  -H "Authorization: Bearer $VELORIS_TOKEN"
+```

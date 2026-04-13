@@ -1,0 +1,201 @@
+---
+title: "Custom dashboards"
+description: "Build, share, and programmatically manage VeloWatch dashboards via the API."
+---
+
+VeloWatch dashboards let you visualize metrics as time-series charts, stat panels, heatmaps, and tables. Dashboards can be created in the UI or managed entirely via the API — useful for IaC workflows and dashboard-as-code practices.
+
+## Dashboard structure
+
+A dashboard is a collection of **panels**. Each panel has:
+
+- A **type** (time series, stat, gauge, bar chart, table, heatmap)
+- A **PromQL query** (or multiple queries for overlays)
+- Layout properties (`x`, `y`, `width`, `height` in a 24-column grid)
+
+## Create a dashboard
+
+```bash
+curl -X POST https://api.veloris.io/v1/dashboards \
+  -H "Authorization: Bearer $VELORIS_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "API Gateway — Production",
+    "description": "Request rates, error rates, and latency for the production API gateway.",
+    "tags": ["team:platform", "env:production"],
+    "panels": [
+      {
+        "title": "Request Rate",
+        "type": "timeseries",
+        "gridPos": { "x": 0, "y": 0, "w": 12, "h": 8 },
+        "targets": [
+          {
+            "expr": "sum by (job) (rate(http_requests_total[5m]))",
+            "legendFormat": "{{ job }}"
+          }
+        ],
+        "options": {
+          "unit": "reqps",
+          "fill": 0.1
+        }
+      },
+      {
+        "title": "Error Rate",
+        "type": "timeseries",
+        "gridPos": { "x": 12, "y": 0, "w": 12, "h": 8 },
+        "targets": [
+          {
+            "expr": "rate(http_requests_total{status=~\"5..\"}[5m]) / rate(http_requests_total[5m])",
+            "legendFormat": "Error rate"
+          }
+        ],
+        "options": {
+          "unit": "percentunit",
+          "thresholds": [
+            { "value": 0.01, "color": "yellow" },
+            { "value": 0.05, "color": "red" }
+          ]
+        }
+      },
+      {
+        "title": "P99 Latency",
+        "type": "timeseries",
+        "gridPos": { "x": 0, "y": 8, "w": 12, "h": 8 },
+        "targets": [
+          {
+            "expr": "histogram_quantile(0.99, sum by (le) (rate(request_duration_seconds_bucket[5m])))",
+            "legendFormat": "p99"
+          },
+          {
+            "expr": "histogram_quantile(0.50, sum by (le) (rate(request_duration_seconds_bucket[5m])))",
+            "legendFormat": "p50"
+          }
+        ],
+        "options": { "unit": "s" }
+      },
+      {
+        "title": "Active Connections",
+        "type": "stat",
+        "gridPos": { "x": 12, "y": 8, "w": 6, "h": 8 },
+        "targets": [
+          {
+            "expr": "sum(http_active_connections)",
+            "legendFormat": "Connections"
+          }
+        ]
+      }
+    ]
+  }'
+```
+
+## Panel types
+
+| Type | Best used for |
+|------|--------------|
+| `timeseries` | Time-series charts with multiple series |
+| `stat` | Single current value with optional color threshold |
+| `gauge` | Single value shown as a gauge/arc |
+| `bar` | Horizontal or vertical bar chart |
+| `table` | Tabular data from metric queries |
+| `heatmap` | Distribution over time (good for histograms) |
+| `text` | Markdown description or links |
+
+## Template variables
+
+Use template variables to create reusable, interactive dashboards where viewers can filter by region, service, or environment.
+
+```json
+{
+  "variables": [
+    {
+      "name": "job",
+      "label": "Service",
+      "type": "query",
+      "query": "label_values(http_requests_total, job)",
+      "multi": true,
+      "include_all": true
+    },
+    {
+      "name": "env",
+      "label": "Environment",
+      "type": "custom",
+      "options": ["production", "staging", "development"],
+      "default": "production"
+    }
+  ],
+  "panels": [
+    {
+      "title": "Request Rate — $job",
+      "targets": [
+        {
+          "expr": "sum by (job) (rate(http_requests_total{job=~\"$job\", env=\"$env\"}[5m]))"
+        }
+      ]
+    }
+  ]
+}
+```
+
+## Get a dashboard
+
+```bash
+curl https://api.veloris.io/v1/dashboards/dash_01j8xxxx \
+  -H "Authorization: Bearer $VELORIS_TOKEN"
+```
+
+## Update a dashboard
+
+Dashboards are updated with full replacement (`PUT`) or partial updates (`PATCH`):
+
+```bash
+# Add a new panel to an existing dashboard
+curl -X POST https://api.veloris.io/v1/dashboards/dash_01j8xxxx/panels \
+  -H "Authorization: Bearer $VELORIS_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "title": "Memory Usage",
+    "type": "timeseries",
+    "gridPos": { "x": 0, "y": 16, "w": 12, "h": 8 },
+    "targets": [
+      {
+        "expr": "sum by (instance) (container_memory_usage_bytes)",
+        "legendFormat": "{{ instance }}"
+      }
+    ],
+    "options": { "unit": "bytes" }
+  }'
+```
+
+## Share a dashboard
+
+Generate a shareable read-only link:
+
+```bash
+curl -X POST https://api.veloris.io/v1/dashboards/dash_01j8xxxx/shares \
+  -H "Authorization: Bearer $VELORIS_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "expires_at": "2025-05-13T00:00:00Z",
+    "require_login": false
+  }'
+```
+
+## Dashboard as code with Terraform
+
+```hcl
+resource "veloris_dashboard" "api_gateway" {
+  name        = "API Gateway — Production"
+  description = "Request rates, errors, and latency."
+  tags        = ["team:platform", "env:production"]
+
+  panel {
+    title = "Request Rate"
+    type  = "timeseries"
+    grid_pos = { x = 0, y = 0, w = 12, h = 8 }
+    target {
+      expr          = "sum by (job) (rate(http_requests_total[5m]))"
+      legend_format = "{{ job }}"
+    }
+  }
+}
+```

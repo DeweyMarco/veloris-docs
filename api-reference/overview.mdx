@@ -1,0 +1,187 @@
+---
+title: "API overview"
+description: "Base URL, versioning, authentication, rate limits, errors, and pagination for the Veloris Platform API."
+---
+
+The Veloris Platform API is a RESTful HTTP API. It uses JSON for request and response bodies, Bearer token authentication, and follows predictable resource-oriented URL conventions.
+
+## Base URL
+
+| Environment | Base URL |
+|-------------|----------|
+| Production | `https://api.veloris.io/v1` |
+| Staging | `https://api.staging.veloris.io/v1` |
+
+All endpoints are relative to the base URL. For example, `GET /networks` is `https://api.veloris.io/v1/networks`.
+
+## Authentication
+
+Include your API token in the `Authorization` header of every request:
+
+```http
+Authorization: Bearer vt_live_xxxxxxxxxxxxxxxxxxxx
+```
+
+Generate tokens in the [Veloris dashboard](https://app.veloris.io/settings/tokens) or via the [Tokens API](/api-reference/overview#tokens). See [Authentication](/getting-started/authentication) for full details on scopes and RBAC.
+
+## Versioning
+
+The API is versioned via the URL path (`/v1`). Breaking changes are introduced in new major versions (`/v2`). We maintain support for the previous major version for 12 months after a new version is released.
+
+Minor, backwards-compatible changes (new fields, new endpoints) are deployed without a version bump and announced in the [changelog](https://veloris.io/changelog).
+
+## Request format
+
+- Content type: `application/json`
+- Character encoding: UTF-8
+- All timestamps in ISO 8601 format: `2025-04-13T10:00:00Z`
+
+## HTTP methods
+
+| Method | Semantics |
+|--------|-----------|
+| `GET` | Retrieve a resource or list |
+| `POST` | Create a resource or trigger an action |
+| `PATCH` | Partial update (only send fields you want to change) |
+| `PUT` | Full replacement of a resource |
+| `DELETE` | Delete a resource |
+
+## Response format
+
+All responses are JSON objects. Success responses include the resource or a `data` array. Error responses include an `error` object.
+
+### Success
+
+```json
+{
+  "id": "vnet_01j8xxxx",
+  "name": "prod-us-east",
+  "status": "active"
+}
+```
+
+### List response
+
+```json
+{
+  "data": [ ... ],
+  "meta": {
+    "total": 42,
+    "limit": 25,
+    "next_cursor": "cursor_abc123"
+  }
+}
+```
+
+## Pagination
+
+List endpoints use cursor-based pagination. Pass the `cursor` value from the previous response's `meta.next_cursor` to fetch the next page.
+
+```bash
+# First page
+curl "https://api.veloris.io/v1/networks?limit=25" \
+  -H "Authorization: Bearer $VELORIS_TOKEN"
+
+# Next page
+curl "https://api.veloris.io/v1/networks?limit=25&cursor=cursor_abc123" \
+  -H "Authorization: Bearer $VELORIS_TOKEN"
+```
+
+When `meta.next_cursor` is absent, you've reached the last page.
+
+**Pagination parameters:**
+
+| Parameter | Default | Max | Description |
+|-----------|---------|-----|-------------|
+| `limit` | `25` | `100` | Number of results per page |
+| `cursor` | — | — | Cursor from `meta.next_cursor` |
+
+## Rate limits
+
+Rate limits are applied per API token. Limits vary by plan:
+
+| Plan | Requests per minute | Burst |
+|------|--------------------|----|
+| Growth | 300 | 600 |
+| Enterprise | 3,000 | 6,000 |
+
+When you exceed the rate limit, the API returns `429 Too Many Requests` with:
+
+```http
+Retry-After: 12
+X-RateLimit-Limit: 300
+X-RateLimit-Remaining: 0
+X-RateLimit-Reset: 1712000060
+```
+
+Implement exponential backoff with jitter when retrying after a 429.
+
+## Errors
+
+All error responses follow this structure:
+
+```json
+{
+  "error": {
+    "code": "VALIDATION_ERROR",
+    "message": "The 'cidr' field must be a valid CIDR block.",
+    "docs_url": "https://docs.veloris.io/api-reference/overview#errors",
+    "details": [
+      {
+        "field": "cidr",
+        "message": "Invalid CIDR block format"
+      }
+    ]
+  }
+}
+```
+
+### HTTP status codes
+
+| Status | Code | Meaning |
+|--------|------|---------|
+| `200` | OK | Request succeeded |
+| `201` | Created | Resource created successfully |
+| `204` | No Content | Request succeeded with no response body (e.g. DELETE) |
+| `400` | Bad Request | Invalid request body or parameters |
+| `401` | Unauthorized | Missing or invalid API token |
+| `403` | Forbidden | Valid token but insufficient scope |
+| `404` | Not Found | Resource does not exist or is not visible to your token |
+| `409` | Conflict | Resource state conflict (e.g. duplicate name, CIDR overlap) |
+| `422` | Unprocessable Entity | Semantically invalid request (e.g. reference to non-existent resource) |
+| `429` | Too Many Requests | Rate limit exceeded |
+| `500` | Internal Server Error | Unexpected server error |
+| `503` | Service Unavailable | Planned or unplanned maintenance |
+
+### Error codes
+
+| Code | Description |
+|------|-------------|
+| `VALIDATION_ERROR` | One or more request fields failed validation |
+| `AUTHENTICATION_REQUIRED` | No Authorization header present |
+| `INVALID_TOKEN` | Token is malformed, revoked, or expired |
+| `INSUFFICIENT_SCOPE` | Token lacks the required scope |
+| `NOT_FOUND` | Resource not found |
+| `RESOURCE_CONFLICT` | Duplicate name or conflicting state |
+| `CIDR_OVERLAP` | Requested CIDR overlaps with an existing VNet |
+| `QUOTA_EXCEEDED` | Workspace quota limit reached |
+| `RATE_LIMIT_EXCEEDED` | Too many requests |
+| `INTERNAL_ERROR` | Unexpected server error |
+
+## Idempotency
+
+`POST` requests support idempotency keys to safely retry requests without creating duplicate resources. Pass a unique `Idempotency-Key` header:
+
+```http
+Idempotency-Key: your-unique-key-here
+```
+
+The key must be a UUID or similarly unique string. Veloris stores the response for 24 hours — subsequent requests with the same key return the cached response without executing again.
+
+## OpenAPI spec
+
+Download the machine-readable OpenAPI 3.1 specification:
+
+```bash
+curl https://docs.veloris.io/openapi.json -o veloris-openapi.json
+```

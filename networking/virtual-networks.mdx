@@ -1,0 +1,192 @@
+---
+title: "Virtual networks"
+description: "Create and manage VeloNet virtual networks (VNets) — isolated Layer-3 networks with programmable CIDR blocks."
+---
+
+A **virtual network (VNet)** is the foundational networking resource in VeloNet. Each VNet is an isolated Layer-3 network deployed within a single cloud provider and region. VNets have a private CIDR block and their own route table.
+
+## Create a VNet
+
+<Tabs>
+  <Tab title="API">
+    ```bash
+    curl -X POST https://api.veloris.io/v1/networks \
+      -H "Authorization: Bearer $VELORIS_TOKEN" \
+      -H "Content-Type: application/json" \
+      -d '{
+        "name": "prod-us-east",
+        "region": "us-east-1",
+        "cidr": "10.0.0.0/16",
+        "cloud_provider": "aws",
+        "tags": {
+          "env": "production",
+          "team": "platform"
+        }
+      }'
+    ```
+  </Tab>
+  <Tab title="Python">
+    ```python
+    network = client.networks.create(
+        name="prod-us-east",
+        region="us-east-1",
+        cidr="10.0.0.0/16",
+        cloud_provider="aws",
+        tags={"env": "production", "team": "platform"},
+    )
+    ```
+  </Tab>
+  <Tab title="Terraform">
+    ```hcl
+    resource "veloris_network" "prod_us_east" {
+      name           = "prod-us-east"
+      region         = "us-east-1"
+      cidr           = "10.0.0.0/16"
+      cloud_provider = "aws"
+
+      tags = {
+        env  = "production"
+        team = "platform"
+      }
+    }
+    ```
+  </Tab>
+</Tabs>
+
+**Response:**
+
+```json
+{
+  "id": "vnet_01j8kp3m4n5o6p7q8r9s0t1u",
+  "name": "prod-us-east",
+  "status": "creating",
+  "region": "us-east-1",
+  "cidr": "10.0.0.0/16",
+  "cloud_provider": "aws",
+  "tags": { "env": "production", "team": "platform" },
+  "created_at": "2025-04-13T10:00:00Z",
+  "updated_at": "2025-04-13T10:00:00Z"
+}
+```
+
+Poll the resource or subscribe to webhook events (`network.active`) to detect when the VNet is ready.
+
+## List VNets
+
+```bash
+curl "https://api.veloris.io/v1/networks?region=us-east-1&status=active" \
+  -H "Authorization: Bearer $VELORIS_TOKEN"
+```
+
+### Query parameters
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `region` | string | Filter by cloud region |
+| `cloud_provider` | string | Filter by provider (`aws`, `gcp`, `azure`) |
+| `status` | string | Filter by status |
+| `tag.<key>` | string | Filter by tag value (e.g. `tag.env=production`) |
+| `limit` | integer | Page size (default: `25`, max: `100`) |
+| `cursor` | string | Pagination cursor from previous response |
+
+## Get a VNet
+
+```bash
+curl https://api.veloris.io/v1/networks/vnet_01j8xxxx \
+  -H "Authorization: Bearer $VELORIS_TOKEN"
+```
+
+## Update a VNet
+
+Only `name` and `tags` can be updated after creation. CIDR blocks and regions are immutable.
+
+```bash
+curl -X PATCH https://api.veloris.io/v1/networks/vnet_01j8xxxx \
+  -H "Authorization: Bearer $VELORIS_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "prod-us-east-v2",
+    "tags": { "env": "production", "team": "platform", "cost-center": "infra" }
+  }'
+```
+
+## Delete a VNet
+
+<Warning>
+  Deleting a VNet also deletes all routes associated with it and removes all peering connections involving that VNet. This action is irreversible.
+</Warning>
+
+```bash
+curl -X DELETE https://api.veloris.io/v1/networks/vnet_01j8xxxx \
+  -H "Authorization: Bearer $VELORIS_TOKEN"
+```
+
+Returns `204 No Content` on success.
+
+## CIDR planning
+
+Veloris enforces CIDR uniqueness within a workspace to prevent routing ambiguity. Attempting to create two VNets with overlapping CIDRs returns `409 Conflict`.
+
+**Recommended CIDR allocation:**
+
+| Environment | CIDR range |
+|-------------|------------|
+| `production` | `10.0.0.0/8` (subdivided per region) |
+| `staging` | `172.16.0.0/12` |
+| `development` | `192.168.0.0/16` |
+
+Example per-region subdivision within production:
+
+```
+10.0.0.0/16   →  AWS us-east-1
+10.10.0.0/16  →  AWS eu-west-1
+10.20.0.0/16  →  GCP us-central1
+10.30.0.0/16  →  Azure eastus
+```
+
+## Subnets
+
+VeloNet manages subnets within each VNet automatically. You can also declare explicit subnets:
+
+```bash
+curl -X POST https://api.veloris.io/v1/networks/vnet_01j8xxxx/subnets \
+  -H "Authorization: Bearer $VELORIS_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "private-a",
+    "cidr": "10.0.1.0/24",
+    "availability_zone": "us-east-1a",
+    "type": "private"
+  }'
+```
+
+| Subnet type | Description |
+|-------------|-------------|
+| `public` | Has a route to an internet gateway; instances can receive public IPs |
+| `private` | No direct internet route; typically routes via NAT gateway |
+
+## VNet object reference
+
+```json
+{
+  "id": "vnet_01j8kp3m4n5o6p7q8r9s0t1u",
+  "name": "prod-us-east",
+  "status": "active",
+  "region": "us-east-1",
+  "cidr": "10.0.0.0/16",
+  "cloud_provider": "aws",
+  "provider_id": "vpc-0a1b2c3d4e5f67890",
+  "tags": { "env": "production" },
+  "subnets": [
+    {
+      "id": "subnet_01j8xxxx",
+      "name": "private-a",
+      "cidr": "10.0.1.0/24",
+      "availability_zone": "us-east-1a",
+      "type": "private"
+    }
+  ],
+  "created_at": "2025-04-13T10:00:00Z",
+  "updated_at": "2025-04-13T10:05:00Z"
+}
+```

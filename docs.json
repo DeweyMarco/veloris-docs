@@ -1,0 +1,174 @@
+{
+  "$schema": "https://mintlify.com/docs.json",
+  "theme": "maple",
+  "name": "Veloris Docs",
+  "description": "Official documentation for the Veloris Platform — cloud networking and observability infrastructure for engineering teams at scale.",
+  "colors": {
+    "primary": "#2563EB",
+    "light": "#60A5FA",
+    "dark": "#1D4ED8"
+  },
+  "logo": {
+    "light": "/logo/light.svg",
+    "dark": "/logo/dark.svg",
+    "href": "https://veloris.io"
+  },
+  "favicon": "/favicon.svg",
+  "appearance": {
+    "default": "system"
+  },
+  "background": {
+    "decoration": "gradient"
+  },
+  "fonts": {
+    "family": "Inter"
+  },
+  "icons": {
+    "library": "lucide"
+  },
+  "styling": {
+    "eyebrows": "breadcrumbs",
+    "codeblocks": {
+      "theme": {
+        "light": "github-light",
+        "dark": "github-dark"
+      }
+    }
+  },
+  "navbar": {
+    "links": [
+      {
+        "label": "Status",
+        "href": "https://status.veloris.io"
+      },
+      {
+        "label": "Dashboard",
+        "href": "https://app.veloris.io"
+      }
+    ],
+    "primary": {
+      "type": "button",
+      "label": "Start for free",
+      "href": "https://app.veloris.io/signup"
+    }
+  },
+  "navigation": {
+    "global": {
+      "anchors": [
+        {
+          "anchor": "API Reference",
+          "icon": "square-terminal",
+          "href": "api-reference/overview"
+        },
+        {
+          "anchor": "Changelog",
+          "icon": "list",
+          "href": "https://veloris.io/changelog"
+        },
+        {
+          "anchor": "Community",
+          "icon": "users",
+          "href": "https://community.veloris.io"
+        }
+      ]
+    },
+    "tabs": [
+      {
+        "tab": "Docs",
+        "groups": [
+          {
+            "group": "Get Started",
+            "icon": "rocket",
+            "pages": [
+              "index",
+              "quickstart",
+              "getting-started/authentication",
+              "getting-started/concepts",
+              "getting-started/sdks"
+            ]
+          },
+          {
+            "group": "VeloNet",
+            "icon": "network",
+            "pages": [
+              "networking/overview",
+              "networking/virtual-networks",
+              "networking/routing",
+              "networking/peering"
+            ]
+          },
+          {
+            "group": "VeloWatch",
+            "icon": "chart-line",
+            "pages": [
+              "observability/overview",
+              "observability/metrics",
+              "observability/traces",
+              "observability/alerting"
+            ]
+          },
+          {
+            "group": "Guides",
+            "icon": "book-open",
+            "pages": [
+              "guides/multi-region-deployment",
+              "guides/custom-dashboards",
+              "guides/incident-response",
+              "guides/webhooks"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "API Reference",
+        "openapi": "openapi.json",
+        "pages": [
+          "api-reference/overview"
+        ]
+      }
+    ]
+  },
+  "footer": {
+    "socials": {
+      "github": "https://github.com/veloris",
+      "linkedin": "https://linkedin.com/company/veloris",
+      "twitter": "https://twitter.com/velorisio"
+    },
+    "links": [
+      {
+        "header": "Products",
+        "items": [
+          { "label": "VeloNet", "href": "https://veloris.io/products/velonet" },
+          { "label": "VeloWatch", "href": "https://veloris.io/products/velowatch" },
+          { "label": "Pricing", "href": "https://veloris.io/pricing" }
+        ]
+      },
+      {
+        "header": "Developers",
+        "items": [
+          { "label": "API Reference", "href": "/api-reference/overview" },
+          { "label": "SDKs", "href": "/getting-started/sdks" },
+          { "label": "Changelog", "href": "https://veloris.io/changelog" },
+          { "label": "Status", "href": "https://status.veloris.io" }
+        ]
+      },
+      {
+        "header": "Company",
+        "items": [
+          { "label": "About", "href": "https://veloris.io/about" },
+          { "label": "Blog", "href": "https://veloris.io/blog" },
+          { "label": "Careers", "href": "https://veloris.io/careers" },
+          { "label": "Security", "href": "https://veloris.io/security" }
+        ]
+      },
+      {
+        "header": "Support",
+        "items": [
+          { "label": "Contact support", "href": "https://veloris.io/support" },
+          { "label": "Community forum", "href": "https://community.veloris.io" },
+          { "label": "SLA", "href": "https://veloris.io/sla" }
+        ]
+      }
+    ]
+  }
+}

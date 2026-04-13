@@ -1,0 +1,186 @@
+---
+title: "Incident response"
+description: "Manage the full incident lifecycle — from automatic creation through resolution and postmortem — with VeloWatch."
+---
+
+VeloWatch's incident management system integrates with your alerting pipeline to automate incident creation, escalation, and coordination. This guide covers the incident lifecycle, automatic creation from alerts, escalation policies, and postmortem workflows.
+
+## Incident lifecycle
+
+```mermaid
+graph LR
+    A[Alert fires] --> B[Incident created]
+    B --> C[Acknowledged]
+    C --> D[Investigating]
+    D --> E[Mitigated]
+    E --> F[Resolved]
+    F --> G[Postmortem]
+```
+
+| Status | Description |
+|--------|-------------|
+| `open` | Incident created, no one has acknowledged yet |
+| `acknowledged` | An on-call engineer has taken ownership |
+| `investigating` | Root cause analysis in progress |
+| `mitigated` | Impact has been reduced but root cause not fully resolved |
+| `resolved` | Incident is fully resolved |
+| `postmortem` | Incident closed; postmortem document in progress |
+
+## Automatic incident creation
+
+Configure `critical` alert rules to automatically create incidents when they fire:
+
+```bash
+curl -X PATCH https://api.veloris.io/v1/alerts/alert_01j8xxxx \
+  -H "Authorization: Bearer $VELORIS_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "incident_policy": {
+      "auto_create": true,
+      "severity_mapping": {
+        "critical": "sev1",
+        "warning": "sev2"
+      },
+      "escalation_policy_id": "ep_01j8xxxx"
+    }
+  }'
+```
+
+### Severity levels
+
+| VeloWatch severity | Incident severity | Description |
+|-------------------|------------------|-------------|
+| `critical` | `sev1` | Complete outage or data loss risk |
+| `warning` | `sev2` | Degraded performance or partial outage |
+| `info` | `sev3` | Minor issue with no user impact |
+
+## Creating an incident manually
+
+```bash
+curl -X POST https://api.veloris.io/v1/incidents \
+  -H "Authorization: Bearer $VELORIS_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "title": "API latency elevated in eu-west-1",
+    "severity": "sev2",
+    "description": "P99 API latency has increased from 120ms to 850ms starting at 09:45 UTC. No errors yet but trending towards SLO breach.",
+    "services": ["api-gateway", "orders-service"],
+    "labels": { "region": "eu-west-1", "team": "platform" }
+  }'
+```
+
+## Escalation policies
+
+Escalation policies define how an incident is routed to the right people if it goes unacknowledged.
+
+### Create an escalation policy
+
+```bash
+curl -X POST https://api.veloris.io/v1/escalation-policies \
+  -H "Authorization: Bearer $VELORIS_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "Platform Team - 24/7",
+    "steps": [
+      {
+        "escalate_after": "5m",
+        "targets": [
+          { "type": "user", "id": "usr_01j8oncall" }
+        ]
+      },
+      {
+        "escalate_after": "15m",
+        "targets": [
+          { "type": "schedule", "id": "sched_01j8platform" }
+        ]
+      },
+      {
+        "escalate_after": "30m",
+        "targets": [
+          { "type": "user", "id": "usr_01j8manager" }
+        ]
+      }
+    ],
+    "repeat_policy": {
+      "repeat_times": 2,
+      "interval": "30m"
+    }
+  }'
+```
+
+## Managing incidents
+
+### Acknowledge an incident
+
+```bash
+curl -X POST https://api.veloris.io/v1/incidents/inc_01j8xxxx/acknowledge \
+  -H "Authorization: Bearer $VELORIS_TOKEN"
+```
+
+### Add a timeline update
+
+Timeline updates track investigation progress and are visible to all stakeholders:
+
+```bash
+curl -X POST https://api.veloris.io/v1/incidents/inc_01j8xxxx/timeline \
+  -H "Authorization: Bearer $VELORIS_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "message": "Identified root cause: a bad deploy of orders-service v2.4.1 at 09:43 UTC caused increased DB query latency. Rolling back now.",
+    "status": "investigating"
+  }'
+```
+
+### Resolve an incident
+
+```bash
+curl -X POST https://api.veloris.io/v1/incidents/inc_01j8xxxx/resolve \
+  -H "Authorization: Bearer $VELORIS_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "resolution_summary": "Rolled back orders-service to v2.3.9. Latency returned to baseline at 10:12 UTC.",
+    "resolved_at": "2025-04-13T10:12:00Z"
+  }'
+```
+
+## Postmortems
+
+After resolving a `sev1` or `sev2` incident, Veloris prompts for a postmortem. Postmortems are structured documents that capture the timeline, root cause, impact, and action items.
+
+### Create a postmortem
+
+```bash
+curl -X POST https://api.veloris.io/v1/incidents/inc_01j8xxxx/postmortem \
+  -H "Authorization: Bearer $VELORIS_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "summary": "Deploy of orders-service v2.4.1 introduced an unindexed query that caused latency to spike under production load.",
+    "timeline": [
+      { "time": "2025-04-13T09:43:00Z", "event": "orders-service v2.4.1 deployed to production" },
+      { "time": "2025-04-13T09:45:00Z", "event": "VeloWatch alert: P99 latency > 500ms" },
+      { "time": "2025-04-13T09:50:00Z", "event": "Incident sev2 created; platform team paged" },
+      { "time": "2025-04-13T10:02:00Z", "event": "Root cause identified: unindexed query in orders table" },
+      { "time": "2025-04-13T10:08:00Z", "event": "Rollback to v2.3.9 initiated" },
+      { "time": "2025-04-13T10:12:00Z", "event": "Latency restored to baseline; incident resolved" }
+    ],
+    "root_cause": "A new feature in v2.4.1 ran a full table scan on the orders table without an index, causing a 10x increase in query latency under production load.",
+    "action_items": [
+      { "description": "Add database query analysis to CI pipeline", "owner": "platform-team", "due_date": "2025-04-20" },
+      { "description": "Create index on orders.customer_id", "owner": "data-team", "due_date": "2025-04-15" },
+      { "description": "Add latency canary check to deployment pipeline", "owner": "platform-team", "due_date": "2025-04-27" }
+    ]
+  }'
+```
+
+## Integrating with external tools
+
+VeloWatch can sync incidents to external tools:
+
+| Integration | What syncs |
+|-------------|------------|
+| PagerDuty | Incidents created in VeloWatch create PagerDuty incidents; acknowledgments sync bidirectionally |
+| Jira | Incident action items can be exported as Jira tickets |
+| Slack | Incident updates posted to a dedicated Slack channel |
+| Confluence | Postmortems exported to a Confluence space |
+
+Configure integrations under **Settings → Integrations** in the dashboard.

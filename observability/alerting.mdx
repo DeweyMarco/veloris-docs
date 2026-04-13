@@ -1,0 +1,193 @@
+---
+title: "Alerting"
+description: "Create PromQL-based alert rules and route notifications to PagerDuty, Slack, email, and webhooks."
+---
+
+VeloWatch evaluates alert rules against your metrics on a configurable interval. When a rule's condition is met, VeloWatch fires the alert and routes notifications to one or more channels.
+
+## Notification channels
+
+Set up notification channels before creating alert rules.
+
+### PagerDuty
+
+```bash
+curl -X POST https://api.veloris.io/v1/notification-channels \
+  -H "Authorization: Bearer $VELORIS_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "PagerDuty - Platform On-call",
+    "type": "pagerduty",
+    "config": {
+      "integration_key": "abcdef1234567890abcdef1234567890"
+    }
+  }'
+```
+
+### Slack
+
+```bash
+curl -X POST https://api.veloris.io/v1/notification-channels \
+  -H "Authorization: Bearer $VELORIS_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "Slack - #platform-alerts",
+    "type": "slack",
+    "config": {
+      "webhook_url": "https://hooks.slack.com/services/T00000/B00000/XXXXXXXX",
+      "channel": "#platform-alerts",
+      "mention_on_firing": "@platform-oncall"
+    }
+  }'
+```
+
+### Other channel types
+
+| Type | Config fields |
+|------|--------------|
+| `email` | `to` (array of addresses), `subject_template` |
+| `webhook` | `url`, `method`, `headers`, `body_template` |
+| `opsgenie` | `api_key`, `priority`, `tags` |
+| `msteams` | `webhook_url` |
+
+## Creating alert rules
+
+### Basic alert rule
+
+```bash
+curl -X POST https://api.veloris.io/v1/alerts \
+  -H "Authorization: Bearer $VELORIS_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "High error rate",
+    "expr": "rate(http_errors_total[5m]) / rate(http_requests_total[5m]) > 0.05",
+    "for": "5m",
+    "severity": "critical",
+    "notification_channel_ids": ["nc_01j8xxxx"],
+    "labels": {
+      "team": "platform",
+      "component": "api"
+    },
+    "annotations": {
+      "summary": "Error rate above 5% for {{ $labels.job }}",
+      "description": "Error rate is {{ $value | humanizePercentage }}. Investigate at https://app.veloris.io/explore."
+    }
+  }'
+```
+
+### Alert rule fields
+
+| Field | Required | Description |
+|-------|----------|-------------|
+| `name` | Yes | Human-readable alert name |
+| `expr` | Yes | PromQL expression. Fires when this evaluates to a non-empty, non-zero result |
+| `for` | No | Duration the condition must hold before firing (e.g. `5m`, `1h`). Default: `0s` |
+| `severity` | No | `info`, `warning`, `critical`. Used for routing and display |
+| `notification_channel_ids` | No | IDs of notification channels to notify |
+| `labels` | No | Key-value pairs added to the alert for routing |
+| `annotations` | No | Human-readable context; supports Go template syntax |
+| `enabled` | No | Whether the rule evaluates. Default: `true` |
+| `evaluation_interval` | No | How often to evaluate the rule. Default: `60s` |
+
+### Annotation templates
+
+Annotations support Go template syntax with access to alert labels and the current value:
+
+```
+{{ $labels.job }}              → value of the "job" label
+{{ $value }}                   → current numeric value
+{{ $value | humanize }}        → human-readable number (e.g. "42.7k")
+{{ $value | humanizePercentage }} → percentage (e.g. "5.31%")
+{{ $value | humanizeDuration }} → duration (e.g. "3m 15s")
+```
+
+## Alert lifecycle
+
+```
+inactive → pending → firing → resolved
+```
+
+| State | Description |
+|-------|-------------|
+| `inactive` | Expression evaluates to false or empty |
+| `pending` | Expression is true but `for` duration hasn't elapsed |
+| `firing` | Expression has been true for longer than `for` |
+| `resolved` | Expression returned to false; resolved notification sent |
+
+## Useful alert rule examples
+
+<AccordionGroup>
+  <Accordion title="Service availability">
+    ```promql
+    # Alert if a service has no healthy instances
+    up{job="api"} == 0
+    ```
+  </Accordion>
+  <Accordion title="High error rate">
+    ```promql
+    # Alert if 5xx error rate exceeds 1% over 5m
+    rate(http_requests_total{status=~"5.."}[5m])
+      / rate(http_requests_total[5m]) > 0.01
+    ```
+  </Accordion>
+  <Accordion title="Latency SLO breach">
+    ```promql
+    # Alert if p99 latency exceeds 500ms
+    histogram_quantile(0.99,
+      sum by (le, job) (rate(request_duration_seconds_bucket[5m]))
+    ) > 0.5
+    ```
+  </Accordion>
+  <Accordion title="Disk space">
+    ```promql
+    # Alert if less than 10% free disk space
+    (node_filesystem_free_bytes / node_filesystem_size_bytes) < 0.1
+    ```
+  </Accordion>
+  <Accordion title="Certificate expiry">
+    ```promql
+    # Alert 14 days before a TLS certificate expires
+    (ssl_certificate_expiry_seconds - time()) < 14 * 24 * 3600
+    ```
+  </Accordion>
+</AccordionGroup>
+
+## Managing alert rules
+
+### List all alerts
+
+```bash
+curl https://api.veloris.io/v1/alerts \
+  -H "Authorization: Bearer $VELORIS_TOKEN"
+```
+
+### Update an alert rule
+
+```bash
+curl -X PATCH https://api.veloris.io/v1/alerts/alert_01j8xxxx \
+  -H "Authorization: Bearer $VELORIS_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{ "for": "10m", "severity": "warning" }'
+```
+
+### Silence an alert
+
+Silences suppress notifications without disabling the rule. Useful during maintenance windows.
+
+```bash
+curl -X POST https://api.veloris.io/v1/silences \
+  -H "Authorization: Bearer $VELORIS_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "matchers": [
+      { "name": "job", "value": "api", "type": "equal" }
+    ],
+    "starts_at": "2025-04-13T22:00:00Z",
+    "ends_at": "2025-04-14T02:00:00Z",
+    "comment": "Scheduled maintenance window"
+  }'
+```
+
+## Incidents
+
+When a `critical` alert fires, VeloWatch can automatically create an incident. See [Incident response](/guides/incident-response) for full details.

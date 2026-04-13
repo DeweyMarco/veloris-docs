@@ -1,0 +1,188 @@
+---
+title: "Metrics"
+description: "Prometheus-compatible metrics ingestion, storage, and PromQL querying with VeloWatch."
+---
+
+VeloWatch's metrics backend is fully compatible with the Prometheus data model and supports PromQL for querying. You can ingest metrics via Prometheus `remote_write`, the OpenTelemetry Protocol (OTLP), or the VeloWatch Push API.
+
+## Ingestion
+
+### Prometheus remote_write
+
+The simplest way to send metrics from an existing Prometheus installation.
+
+```yaml prometheus.yml
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+remote_write:
+  - url: "https://ingest.veloris.io/v1/metrics/remote_write"
+    authorization:
+      credentials_file: /etc/prometheus/veloris-token
+    queue_config:
+      max_samples_per_send: 5000
+      max_shards: 10
+      batch_send_deadline: 5s
+    metadata_config:
+      send: true
+```
+
+<Tip>
+  Store the token in a file (`credentials_file`) rather than inline to avoid exposing it in your Prometheus config.
+</Tip>
+
+### OTLP/HTTP
+
+Send metrics from OpenTelemetry-instrumented applications:
+
+```yaml otel-collector.yaml
+exporters:
+  otlphttp/velowatch:
+    endpoint: "https://ingest.veloris.io/v1/otlp"
+    headers:
+      Authorization: "Bearer vt_live_xxxxxxxxxxxxxxxxxxxx"
+
+service:
+  pipelines:
+    metrics:
+      receivers: [otlp]
+      processors: [batch]
+      exporters: [otlphttp/velowatch]
+```
+
+### Push API
+
+For use cases without a metrics agent, push metrics directly via the API:
+
+```bash
+curl -X POST https://ingest.veloris.io/v1/metrics \
+  -H "Authorization: Bearer $VELORIS_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "metrics": [
+      {
+        "name": "deployment_count",
+        "type": "counter",
+        "labels": { "env": "production", "service": "api" },
+        "value": 1,
+        "timestamp": "2025-04-13T10:00:00Z"
+      }
+    ]
+  }'
+```
+
+## Querying
+
+### Instant query (PromQL)
+
+Evaluate a PromQL expression at a single point in time.
+
+```bash
+curl -G https://api.veloris.io/v1/metrics/query \
+  -H "Authorization: Bearer $VELORIS_TOKEN" \
+  --data-urlencode 'query=rate(http_requests_total{job="api"}[5m])' \
+  --data-urlencode 'time=2025-04-13T10:00:00Z'
+```
+
+```json
+{
+  "status": "success",
+  "data": {
+    "resultType": "vector",
+    "result": [
+      {
+        "metric": {
+          "__name__": "http_requests_total",
+          "job": "api",
+          "instance": "api-1"
+        },
+        "value": [1712000000, "42.71"]
+      }
+    ]
+  }
+}
+```
+
+### Range query (PromQL)
+
+Evaluate a PromQL expression over a time range.
+
+```bash
+curl -G https://api.veloris.io/v1/metrics/query_range \
+  -H "Authorization: Bearer $VELORIS_TOKEN" \
+  --data-urlencode 'query=rate(http_requests_total[5m])' \
+  --data-urlencode 'start=2025-04-13T09:00:00Z' \
+  --data-urlencode 'end=2025-04-13T10:00:00Z' \
+  --data-urlencode 'step=60s'
+```
+
+### Python SDK
+
+```python
+# Instant query
+result = client.metrics.query(
+    query='rate(http_requests_total{job="api"}[5m])',
+    time="2025-04-13T10:00:00Z",
+)
+
+# Range query
+result = client.metrics.query_range(
+    query='rate(http_requests_total[5m])',
+    start="2025-04-13T09:00:00Z",
+    end="2025-04-13T10:00:00Z",
+    step="60s",
+)
+
+for series in result.data.result:
+    print(series.metric, series.values)
+```
+
+## Label management
+
+Labels are the dimensions of your metrics. Design them carefully — high-cardinality labels (e.g. user IDs, request IDs) can cause significant storage and query overhead.
+
+<Warning>
+  Avoid labels with unbounded cardinality such as user IDs, email addresses, or UUIDs. VeloWatch enforces a limit of **2,000 unique label values per label key** per workspace.
+</Warning>
+
+### Recommended label conventions
+
+| Label | Value examples | Purpose |
+|-------|---------------|---------|
+| `job` | `api`, `worker` | Service name |
+| `instance` | `api-1`, `10.0.0.1:8080` | Instance identifier |
+| `env` | `production`, `staging` | Environment |
+| `region` | `us-east-1` | Cloud region |
+| `version` | `v2.3.0` | Application version |
+
+## Recording rules
+
+Recording rules pre-compute expensive PromQL expressions and store the result as a new metric. This reduces query latency for frequently accessed aggregations.
+
+```bash
+curl -X POST https://api.veloris.io/v1/metrics/recording-rules \
+  -H "Authorization: Bearer $VELORIS_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "job:http_requests_total:rate5m",
+    "expr": "sum by (job) (rate(http_requests_total[5m]))",
+    "interval": "60s"
+  }'
+```
+
+## Useful PromQL examples
+
+```promql
+# Request rate per service
+sum by (job) (rate(http_requests_total[5m]))
+
+# 99th percentile latency
+histogram_quantile(0.99, sum by (le, job) (rate(request_duration_seconds_bucket[5m])))
+
+# Error ratio
+rate(http_errors_total[5m]) / rate(http_requests_total[5m])
+
+# Memory usage across all pods
+sum by (namespace) (container_memory_usage_bytes{container!="POD"})
+```

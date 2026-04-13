@@ -1,0 +1,1326 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Veloris Platform API",
+    "version": "2025-04-01",
+    "description": "The Veloris Platform API provides programmatic access to VeloNet (cloud networking) and VeloWatch (observability) infrastructure. All requests require Bearer token authentication.",
+    "contact": {
+      "name": "Veloris Developer Support",
+      "email": "api-support@veloris.io",
+      "url": "https://docs.veloris.io"
+    },
+    "termsOfService": "https://veloris.io/terms",
+    "license": {
+      "name": "Proprietary",
+      "url": "https://veloris.io/terms"
+    }
+  },
+  "servers": [
+    {
+      "url": "https://api.veloris.io/v1",
+      "description": "Production"
+    },
+    {
+      "url": "https://api.staging.veloris.io/v1",
+      "description": "Staging"
+    }
+  ],
+  "security": [
+    { "bearerAuth": [] }
+  ],
+  "tags": [
+    { "name": "Networks", "description": "Create and manage VeloNet virtual networks (VNets)." },
+    { "name": "Routes", "description": "Manage static and BGP routes within a VNet's route table." },
+    { "name": "Peering", "description": "Create and manage peering connections between VNets." },
+    { "name": "Metrics", "description": "Query Prometheus-compatible metrics stored in VeloWatch." },
+    { "name": "Alerts", "description": "Create and manage PromQL-based alert rules." },
+    { "name": "Incidents", "description": "Manage the incident lifecycle from creation through resolution." },
+    { "name": "Tokens", "description": "Create and revoke API authentication tokens." },
+    { "name": "Webhooks", "description": "Register and manage webhook endpoints for platform events." }
+  ],
+  "components": {
+    "securitySchemes": {
+      "bearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "API Token",
+        "description": "Veloris API token with the `vt_live_` or `vt_test_` prefix. Generate tokens at https://app.veloris.io/settings/tokens.",
+        "x-default": "vt_live_xxxxxxxxxxxxxxxxxxxx"
+      }
+    },
+    "parameters": {
+      "limit": {
+        "name": "limit",
+        "in": "query",
+        "description": "Number of results per page.",
+        "schema": { "type": "integer", "default": 25, "minimum": 1, "maximum": 100 }
+      },
+      "cursor": {
+        "name": "cursor",
+        "in": "query",
+        "description": "Cursor from `meta.next_cursor` to fetch the next page.",
+        "schema": { "type": "string" }
+      }
+    },
+    "schemas": {
+      "Error": {
+        "type": "object",
+        "required": ["error"],
+        "properties": {
+          "error": {
+            "type": "object",
+            "required": ["code", "message"],
+            "properties": {
+              "code": {
+                "type": "string",
+                "description": "Machine-readable error code.",
+                "example": "VALIDATION_ERROR"
+              },
+              "message": {
+                "type": "string",
+                "description": "Human-readable error description.",
+                "example": "The 'cidr' field must be a valid CIDR block."
+              },
+              "docs_url": {
+                "type": "string",
+                "description": "Link to relevant documentation.",
+                "example": "https://docs.veloris.io/api-reference/overview#errors"
+              },
+              "details": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "field": { "type": "string" },
+                    "message": { "type": "string" }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "PaginationMeta": {
+        "type": "object",
+        "properties": {
+          "total": { "type": "integer", "description": "Total number of items across all pages." },
+          "limit": { "type": "integer", "description": "Page size used for this response." },
+          "next_cursor": { "type": "string", "description": "Cursor to pass for the next page. Absent on the last page." }
+        }
+      },
+      "Network": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Unique network identifier.",
+            "example": "vnet_01j8kp3m4n5o6p7q8r9s0t1u"
+          },
+          "name": {
+            "type": "string",
+            "description": "Human-readable network name.",
+            "example": "prod-us-east"
+          },
+          "status": {
+            "type": "string",
+            "enum": ["creating", "active", "updating", "error", "deleting", "deleted"],
+            "description": "Current lifecycle status of the network.",
+            "example": "active"
+          },
+          "region": {
+            "type": "string",
+            "description": "Cloud provider region.",
+            "example": "us-east-1"
+          },
+          "cidr": {
+            "type": "string",
+            "description": "IPv4 CIDR block of the network.",
+            "example": "10.0.0.0/16"
+          },
+          "cloud_provider": {
+            "type": "string",
+            "enum": ["aws", "gcp", "azure"],
+            "description": "Cloud provider this network is deployed on.",
+            "example": "aws"
+          },
+          "provider_id": {
+            "type": "string",
+            "description": "Native cloud provider resource ID (e.g. AWS VPC ID).",
+            "example": "vpc-0a1b2c3d4e5f67890"
+          },
+          "error_message": {
+            "type": "string",
+            "nullable": true,
+            "description": "Error details when status is 'error'."
+          },
+          "tags": {
+            "type": "object",
+            "additionalProperties": { "type": "string" },
+            "description": "Key-value tags for organization and filtering.",
+            "example": { "env": "production", "team": "platform" }
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "example": "2025-04-13T10:00:00Z"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "example": "2025-04-13T10:05:00Z"
+          }
+        }
+      },
+      "NetworkCreate": {
+        "type": "object",
+        "required": ["name", "region", "cidr", "cloud_provider"],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "Human-readable network name. Must be unique within the workspace.",
+            "example": "prod-us-east"
+          },
+          "region": {
+            "type": "string",
+            "description": "Cloud provider region to deploy in.",
+            "example": "us-east-1"
+          },
+          "cidr": {
+            "type": "string",
+            "description": "IPv4 CIDR block. Must not overlap with existing networks in the workspace.",
+            "example": "10.0.0.0/16"
+          },
+          "cloud_provider": {
+            "type": "string",
+            "enum": ["aws", "gcp", "azure"],
+            "description": "Cloud provider to deploy on.",
+            "example": "aws"
+          },
+          "tags": {
+            "type": "object",
+            "additionalProperties": { "type": "string" },
+            "example": { "env": "production" }
+          }
+        }
+      },
+      "NetworkUpdate": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "example": "prod-us-east-v2"
+          },
+          "tags": {
+            "type": "object",
+            "additionalProperties": { "type": "string" }
+          }
+        }
+      },
+      "Route": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string", "example": "route_01j8xxxx" },
+          "network_id": { "type": "string", "example": "vnet_01j8xxxx" },
+          "destination": { "type": "string", "description": "Destination CIDR block.", "example": "192.168.1.0/24" },
+          "next_hop_type": {
+            "type": "string",
+            "enum": ["local", "gateway", "peering", "instance", "blackhole"],
+            "example": "gateway"
+          },
+          "next_hop_id": { "type": "string", "nullable": true, "example": "gw_01j8xxxx" },
+          "origin": {
+            "type": "string",
+            "enum": ["system", "static", "bgp"],
+            "description": "How this route was created.",
+            "example": "static"
+          },
+          "state": { "type": "string", "enum": ["active", "blackhole"], "example": "active" },
+          "description": { "type": "string", "example": "Route to on-premises data center" },
+          "created_at": { "type": "string", "format": "date-time", "example": "2025-04-13T10:00:00Z" }
+        }
+      },
+      "RouteCreate": {
+        "type": "object",
+        "required": ["destination", "next_hop_type"],
+        "properties": {
+          "destination": { "type": "string", "description": "Destination CIDR block.", "example": "192.168.1.0/24" },
+          "next_hop_type": {
+            "type": "string",
+            "enum": ["gateway", "peering", "instance", "blackhole"],
+            "example": "gateway"
+          },
+          "next_hop_id": { "type": "string", "description": "ID of the gateway, peering, or instance to route through.", "example": "gw_01j8xxxx" },
+          "description": { "type": "string", "example": "Route to on-premises data center" }
+        }
+      },
+      "Peering": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string", "example": "peer_01j8xxxx" },
+          "name": { "type": "string", "example": "prod-us-east-to-eu-west" },
+          "status": {
+            "type": "string",
+            "enum": ["pending", "provisioning", "active", "error", "deleting"],
+            "example": "active"
+          },
+          "source_network_id": { "type": "string", "example": "vnet_01j8xxxx" },
+          "target_network_id": { "type": "string", "example": "vnet_01j8yyyy" },
+          "peering_type": {
+            "type": "string",
+            "enum": ["same_region", "cross_region", "cross_cloud"],
+            "example": "cross_region"
+          },
+          "allow_source_to_target": { "type": "boolean", "example": true },
+          "allow_target_to_source": { "type": "boolean", "example": true },
+          "encryption": { "type": "boolean", "example": false },
+          "error_message": { "type": "string", "nullable": true },
+          "created_at": { "type": "string", "format": "date-time", "example": "2025-04-13T10:00:00Z" },
+          "updated_at": { "type": "string", "format": "date-time", "example": "2025-04-13T10:02:00Z" }
+        }
+      },
+      "PeeringCreate": {
+        "type": "object",
+        "required": ["source_network_id", "target_network_id"],
+        "properties": {
+          "name": { "type": "string", "example": "prod-us-east-to-eu-west" },
+          "source_network_id": { "type": "string", "example": "vnet_01j8xxxx" },
+          "target_network_id": { "type": "string", "example": "vnet_01j8yyyy" },
+          "allow_source_to_target": { "type": "boolean", "default": true },
+          "allow_target_to_source": { "type": "boolean", "default": true },
+          "encryption": { "type": "boolean", "default": false }
+        }
+      },
+      "MetricQueryResult": {
+        "type": "object",
+        "properties": {
+          "status": { "type": "string", "enum": ["success", "error"], "example": "success" },
+          "data": {
+            "type": "object",
+            "properties": {
+              "resultType": {
+                "type": "string",
+                "enum": ["matrix", "vector", "scalar", "string"],
+                "example": "vector"
+              },
+              "result": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "metric": {
+                      "type": "object",
+                      "additionalProperties": { "type": "string" },
+                      "example": { "__name__": "http_requests_total", "job": "api" }
+                    },
+                    "value": {
+                      "type": "array",
+                      "items": {},
+                      "description": "[unix_timestamp, value_string]",
+                      "example": [1712000000, "42.71"]
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "AlertRule": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string", "example": "alert_01j8xxxx" },
+          "name": { "type": "string", "example": "High error rate" },
+          "expr": { "type": "string", "example": "rate(http_errors_total[5m]) / rate(http_requests_total[5m]) > 0.05" },
+          "for": { "type": "string", "description": "Duration string (e.g. '5m').", "example": "5m" },
+          "severity": {
+            "type": "string",
+            "enum": ["info", "warning", "critical"],
+            "example": "critical"
+          },
+          "state": {
+            "type": "string",
+            "enum": ["inactive", "pending", "firing", "resolved"],
+            "example": "firing"
+          },
+          "enabled": { "type": "boolean", "example": true },
+          "notification_channel_ids": {
+            "type": "array",
+            "items": { "type": "string" },
+            "example": ["nc_01j8xxxx"]
+          },
+          "labels": {
+            "type": "object",
+            "additionalProperties": { "type": "string" },
+            "example": { "team": "platform" }
+          },
+          "annotations": {
+            "type": "object",
+            "additionalProperties": { "type": "string" },
+            "example": {
+              "summary": "Error rate above 5% for {{ $labels.job }}",
+              "description": "Current value: {{ $value | humanizePercentage }}"
+            }
+          },
+          "evaluation_interval": { "type": "string", "example": "60s" },
+          "created_at": { "type": "string", "format": "date-time" },
+          "updated_at": { "type": "string", "format": "date-time" }
+        }
+      },
+      "AlertRuleCreate": {
+        "type": "object",
+        "required": ["name", "expr"],
+        "properties": {
+          "name": { "type": "string", "example": "High error rate" },
+          "expr": { "type": "string", "example": "rate(http_errors_total[5m]) / rate(http_requests_total[5m]) > 0.05" },
+          "for": { "type": "string", "default": "0s", "example": "5m" },
+          "severity": { "type": "string", "enum": ["info", "warning", "critical"], "default": "warning" },
+          "notification_channel_ids": { "type": "array", "items": { "type": "string" } },
+          "labels": { "type": "object", "additionalProperties": { "type": "string" } },
+          "annotations": { "type": "object", "additionalProperties": { "type": "string" } },
+          "evaluation_interval": { "type": "string", "default": "60s" }
+        }
+      },
+      "Incident": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string", "example": "inc_01j8xxxx" },
+          "title": { "type": "string", "example": "API latency elevated in eu-west-1" },
+          "status": {
+            "type": "string",
+            "enum": ["open", "acknowledged", "investigating", "mitigated", "resolved", "postmortem"],
+            "example": "investigating"
+          },
+          "severity": {
+            "type": "string",
+            "enum": ["sev1", "sev2", "sev3"],
+            "example": "sev2"
+          },
+          "description": { "type": "string" },
+          "services": { "type": "array", "items": { "type": "string" }, "example": ["api-gateway"] },
+          "labels": { "type": "object", "additionalProperties": { "type": "string" } },
+          "alert_id": { "type": "string", "nullable": true, "description": "ID of the alert rule that triggered this incident." },
+          "created_at": { "type": "string", "format": "date-time" },
+          "updated_at": { "type": "string", "format": "date-time" },
+          "resolved_at": { "type": "string", "format": "date-time", "nullable": true }
+        }
+      },
+      "IncidentCreate": {
+        "type": "object",
+        "required": ["title", "severity"],
+        "properties": {
+          "title": { "type": "string", "example": "API latency elevated in eu-west-1" },
+          "severity": { "type": "string", "enum": ["sev1", "sev2", "sev3"], "example": "sev2" },
+          "description": { "type": "string" },
+          "services": { "type": "array", "items": { "type": "string" } },
+          "labels": { "type": "object", "additionalProperties": { "type": "string" } }
+        }
+      },
+      "Token": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string", "example": "tok_01j8xxxx" },
+          "name": { "type": "string", "example": "github-actions-deploy" },
+          "scopes": {
+            "type": "array",
+            "items": { "type": "string" },
+            "example": ["network:read", "network:write"]
+          },
+          "token": {
+            "type": "string",
+            "description": "The raw token value. Only returned on creation.",
+            "example": "vt_live_xxxxxxxxxxxxxxxxxxxx"
+          },
+          "last_used_at": { "type": "string", "format": "date-time", "nullable": true },
+          "expires_at": { "type": "string", "format": "date-time", "nullable": true },
+          "created_at": { "type": "string", "format": "date-time" }
+        }
+      },
+      "TokenCreate": {
+        "type": "object",
+        "required": ["name", "scopes"],
+        "properties": {
+          "name": { "type": "string", "example": "github-actions-deploy" },
+          "scopes": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": ["network:read", "network:write", "observability:read", "observability:write", "incident:read", "incident:write", "token:read", "token:write", "webhook:read", "webhook:write", "admin"]
+            },
+            "example": ["network:read", "network:write"]
+          },
+          "expires_at": { "type": "string", "format": "date-time", "nullable": true }
+        }
+      },
+      "Webhook": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string", "example": "wh_01j8xxxx" },
+          "name": { "type": "string", "example": "ci-cd-pipeline" },
+          "url": { "type": "string", "format": "uri", "example": "https://hooks.yourcompany.com/veloris" },
+          "events": {
+            "type": "array",
+            "items": { "type": "string" },
+            "example": ["network.active", "alert.firing", "alert.resolved"]
+          },
+          "enabled": { "type": "boolean", "example": true },
+          "created_at": { "type": "string", "format": "date-time" }
+        }
+      },
+      "WebhookCreate": {
+        "type": "object",
+        "required": ["url", "events"],
+        "properties": {
+          "name": { "type": "string", "example": "ci-cd-pipeline" },
+          "url": { "type": "string", "format": "uri", "example": "https://hooks.yourcompany.com/veloris" },
+          "events": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "network.created", "network.active", "network.deleted",
+                "peering.active", "peering.deleted",
+                "alert.firing", "alert.resolved",
+                "incident.created", "incident.updated", "incident.resolved",
+                "token.expiring"
+              ]
+            },
+            "example": ["alert.firing", "alert.resolved"]
+          },
+          "secret": { "type": "string", "description": "HMAC-SHA256 signing secret. Store securely." }
+        }
+      }
+    },
+    "responses": {
+      "Unauthorized": {
+        "description": "Authentication failed.",
+        "content": {
+          "application/json": {
+            "schema": { "$ref": "#/components/schemas/Error" },
+            "example": { "error": { "code": "INVALID_TOKEN", "message": "The provided token is invalid or has been revoked." } }
+          }
+        }
+      },
+      "Forbidden": {
+        "description": "Token lacks the required scope.",
+        "content": {
+          "application/json": {
+            "schema": { "$ref": "#/components/schemas/Error" },
+            "example": { "error": { "code": "INSUFFICIENT_SCOPE", "message": "This token does not have the 'network:write' scope." } }
+          }
+        }
+      },
+      "NotFound": {
+        "description": "Resource not found.",
+        "content": {
+          "application/json": {
+            "schema": { "$ref": "#/components/schemas/Error" },
+            "example": { "error": { "code": "NOT_FOUND", "message": "No network with that ID exists in this workspace." } }
+          }
+        }
+      }
+    }
+  },
+  "paths": {
+    "/networks": {
+      "get": {
+        "operationId": "listNetworks",
+        "summary": "List networks",
+        "description": "Returns a paginated list of virtual networks in the workspace.",
+        "tags": ["Networks"],
+        "parameters": [
+          { "$ref": "#/components/parameters/limit" },
+          { "$ref": "#/components/parameters/cursor" },
+          {
+            "name": "region",
+            "in": "query",
+            "description": "Filter by cloud region.",
+            "schema": { "type": "string", "example": "us-east-1" }
+          },
+          {
+            "name": "cloud_provider",
+            "in": "query",
+            "description": "Filter by cloud provider.",
+            "schema": { "type": "string", "enum": ["aws", "gcp", "azure"] }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "description": "Filter by network status.",
+            "schema": { "type": "string", "enum": ["creating", "active", "updating", "error", "deleting"] }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A paginated list of networks.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": { "type": "array", "items": { "$ref": "#/components/schemas/Network" } },
+                    "meta": { "$ref": "#/components/schemas/PaginationMeta" }
+                  }
+                }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" }
+        }
+      },
+      "post": {
+        "operationId": "createNetwork",
+        "summary": "Create a network",
+        "description": "Creates a new virtual network. The network enters `creating` status while being provisioned and transitions to `active` when ready (typically 15–30 seconds).",
+        "tags": ["Networks"],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/NetworkCreate" }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Network created.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Network" }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request body.",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "409": {
+            "description": "Name conflict or CIDR overlap.",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
+          }
+        }
+      }
+    },
+    "/networks/{networkId}": {
+      "get": {
+        "operationId": "getNetwork",
+        "summary": "Get a network",
+        "tags": ["Networks"],
+        "parameters": [
+          { "name": "networkId", "in": "path", "required": true, "schema": { "type": "string" }, "example": "vnet_01j8xxxx" }
+        ],
+        "responses": {
+          "200": {
+            "description": "The requested network.",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Network" } } }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      },
+      "patch": {
+        "operationId": "updateNetwork",
+        "summary": "Update a network",
+        "description": "Partially updates a network. Only `name` and `tags` can be modified; CIDR and region are immutable.",
+        "tags": ["Networks"],
+        "parameters": [
+          { "name": "networkId", "in": "path", "required": true, "schema": { "type": "string" } }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/NetworkUpdate" } } }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated network.",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Network" } } }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      },
+      "delete": {
+        "operationId": "deleteNetwork",
+        "summary": "Delete a network",
+        "description": "Deletes a network and all associated routes. Also removes any peering connections involving this network.",
+        "tags": ["Networks"],
+        "parameters": [
+          { "name": "networkId", "in": "path", "required": true, "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "204": { "description": "Network deleted." },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      }
+    },
+    "/networks/{networkId}/routes": {
+      "get": {
+        "operationId": "listRoutes",
+        "summary": "List routes",
+        "description": "Returns all routes in a network's route table, including system routes.",
+        "tags": ["Routes"],
+        "parameters": [
+          { "name": "networkId", "in": "path", "required": true, "schema": { "type": "string" } },
+          { "$ref": "#/components/parameters/limit" },
+          { "$ref": "#/components/parameters/cursor" }
+        ],
+        "responses": {
+          "200": {
+            "description": "List of routes.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": { "type": "array", "items": { "$ref": "#/components/schemas/Route" } },
+                    "meta": { "$ref": "#/components/schemas/PaginationMeta" }
+                  }
+                }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      },
+      "post": {
+        "operationId": "createRoute",
+        "summary": "Create a route",
+        "description": "Adds a static route to a network's route table.",
+        "tags": ["Routes"],
+        "parameters": [
+          { "name": "networkId", "in": "path", "required": true, "schema": { "type": "string" } }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RouteCreate" } } }
+        },
+        "responses": {
+          "201": {
+            "description": "Route created.",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Route" } } }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      }
+    },
+    "/networks/{networkId}/routes/{routeId}": {
+      "delete": {
+        "operationId": "deleteRoute",
+        "summary": "Delete a route",
+        "description": "Removes a static or BGP route. System routes cannot be deleted.",
+        "tags": ["Routes"],
+        "parameters": [
+          { "name": "networkId", "in": "path", "required": true, "schema": { "type": "string" } },
+          { "name": "routeId", "in": "path", "required": true, "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "204": { "description": "Route deleted." },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "422": {
+            "description": "Cannot delete a system route.",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
+          }
+        }
+      }
+    },
+    "/peerings": {
+      "get": {
+        "operationId": "listPeerings",
+        "summary": "List peerings",
+        "tags": ["Peering"],
+        "parameters": [
+          { "$ref": "#/components/parameters/limit" },
+          { "$ref": "#/components/parameters/cursor" },
+          {
+            "name": "network_id",
+            "in": "query",
+            "description": "Filter to peerings involving a specific network (source or target).",
+            "schema": { "type": "string" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "List of peerings.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": { "type": "array", "items": { "$ref": "#/components/schemas/Peering" } },
+                    "meta": { "$ref": "#/components/schemas/PaginationMeta" }
+                  }
+                }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" }
+        }
+      },
+      "post": {
+        "operationId": "createPeering",
+        "summary": "Create a peering",
+        "description": "Creates a peering connection between two VNets. CIDRs must not overlap.",
+        "tags": ["Peering"],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/PeeringCreate" } } }
+        },
+        "responses": {
+          "201": {
+            "description": "Peering created.",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Peering" } } }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "422": {
+            "description": "CIDR overlap or invalid network combination.",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
+          }
+        }
+      }
+    },
+    "/peerings/{peeringId}": {
+      "get": {
+        "operationId": "getPeering",
+        "summary": "Get a peering",
+        "tags": ["Peering"],
+        "parameters": [
+          { "name": "peeringId", "in": "path", "required": true, "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": { "description": "The peering.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Peering" } } } },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      },
+      "delete": {
+        "operationId": "deletePeering",
+        "summary": "Delete a peering",
+        "description": "Removes the peering connection and cleans up associated routes from both VNets within 60 seconds.",
+        "tags": ["Peering"],
+        "parameters": [
+          { "name": "peeringId", "in": "path", "required": true, "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "204": { "description": "Peering deleted." },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      }
+    },
+    "/metrics/query": {
+      "get": {
+        "operationId": "queryMetrics",
+        "summary": "Instant query",
+        "description": "Evaluates a PromQL expression at a single point in time.",
+        "tags": ["Metrics"],
+        "parameters": [
+          {
+            "name": "query",
+            "in": "query",
+            "required": true,
+            "description": "PromQL expression to evaluate.",
+            "schema": { "type": "string", "example": "rate(http_requests_total{job=\"api\"}[5m])" }
+          },
+          {
+            "name": "time",
+            "in": "query",
+            "description": "Evaluation timestamp in ISO 8601 or Unix format. Defaults to now.",
+            "schema": { "type": "string", "example": "2025-04-13T10:00:00Z" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Query result.",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/MetricQueryResult" } } }
+          },
+          "400": {
+            "description": "Invalid PromQL expression.",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" }
+        }
+      }
+    },
+    "/metrics/query_range": {
+      "get": {
+        "operationId": "queryMetricsRange",
+        "summary": "Range query",
+        "description": "Evaluates a PromQL expression over a time range with a given step interval.",
+        "tags": ["Metrics"],
+        "parameters": [
+          {
+            "name": "query",
+            "in": "query",
+            "required": true,
+            "schema": { "type": "string", "example": "rate(http_requests_total[5m])" }
+          },
+          {
+            "name": "start",
+            "in": "query",
+            "required": true,
+            "description": "Start of the range (ISO 8601 or Unix timestamp).",
+            "schema": { "type": "string", "example": "2025-04-13T09:00:00Z" }
+          },
+          {
+            "name": "end",
+            "in": "query",
+            "required": true,
+            "description": "End of the range (ISO 8601 or Unix timestamp).",
+            "schema": { "type": "string", "example": "2025-04-13T10:00:00Z" }
+          },
+          {
+            "name": "step",
+            "in": "query",
+            "required": true,
+            "description": "Query resolution step (e.g. '60s', '5m').",
+            "schema": { "type": "string", "example": "60s" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Range query result.",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/MetricQueryResult" } } }
+          },
+          "400": {
+            "description": "Invalid query parameters.",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" }
+        }
+      }
+    },
+    "/alerts": {
+      "get": {
+        "operationId": "listAlerts",
+        "summary": "List alert rules",
+        "tags": ["Alerts"],
+        "parameters": [
+          { "$ref": "#/components/parameters/limit" },
+          { "$ref": "#/components/parameters/cursor" },
+          {
+            "name": "state",
+            "in": "query",
+            "schema": { "type": "string", "enum": ["inactive", "pending", "firing", "resolved"] }
+          },
+          {
+            "name": "severity",
+            "in": "query",
+            "schema": { "type": "string", "enum": ["info", "warning", "critical"] }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "List of alert rules.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": { "type": "array", "items": { "$ref": "#/components/schemas/AlertRule" } },
+                    "meta": { "$ref": "#/components/schemas/PaginationMeta" }
+                  }
+                }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" }
+        }
+      },
+      "post": {
+        "operationId": "createAlert",
+        "summary": "Create an alert rule",
+        "tags": ["Alerts"],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AlertRuleCreate" } } }
+        },
+        "responses": {
+          "201": {
+            "description": "Alert rule created.",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AlertRule" } } }
+          },
+          "400": { "description": "Invalid PromQL expression or request body.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" }
+        }
+      }
+    },
+    "/alerts/{alertId}": {
+      "get": {
+        "operationId": "getAlert",
+        "summary": "Get an alert rule",
+        "tags": ["Alerts"],
+        "parameters": [
+          { "name": "alertId", "in": "path", "required": true, "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": { "description": "The alert rule.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AlertRule" } } } },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      },
+      "patch": {
+        "operationId": "updateAlert",
+        "summary": "Update an alert rule",
+        "tags": ["Alerts"],
+        "parameters": [
+          { "name": "alertId", "in": "path", "required": true, "schema": { "type": "string" } }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": { "type": "string" },
+                  "expr": { "type": "string" },
+                  "for": { "type": "string" },
+                  "severity": { "type": "string", "enum": ["info", "warning", "critical"] },
+                  "enabled": { "type": "boolean" },
+                  "notification_channel_ids": { "type": "array", "items": { "type": "string" } },
+                  "labels": { "type": "object", "additionalProperties": { "type": "string" } },
+                  "annotations": { "type": "object", "additionalProperties": { "type": "string" } }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "Updated alert rule.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AlertRule" } } } },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      },
+      "delete": {
+        "operationId": "deleteAlert",
+        "summary": "Delete an alert rule",
+        "tags": ["Alerts"],
+        "parameters": [
+          { "name": "alertId", "in": "path", "required": true, "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "204": { "description": "Alert rule deleted." },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      }
+    },
+    "/incidents": {
+      "get": {
+        "operationId": "listIncidents",
+        "summary": "List incidents",
+        "tags": ["Incidents"],
+        "parameters": [
+          { "$ref": "#/components/parameters/limit" },
+          { "$ref": "#/components/parameters/cursor" },
+          {
+            "name": "status",
+            "in": "query",
+            "schema": { "type": "string", "enum": ["open", "acknowledged", "investigating", "mitigated", "resolved", "postmortem"] }
+          },
+          {
+            "name": "severity",
+            "in": "query",
+            "schema": { "type": "string", "enum": ["sev1", "sev2", "sev3"] }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "List of incidents.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": { "type": "array", "items": { "$ref": "#/components/schemas/Incident" } },
+                    "meta": { "$ref": "#/components/schemas/PaginationMeta" }
+                  }
+                }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" }
+        }
+      },
+      "post": {
+        "operationId": "createIncident",
+        "summary": "Create an incident",
+        "tags": ["Incidents"],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/IncidentCreate" } } }
+        },
+        "responses": {
+          "201": { "description": "Incident created.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Incident" } } } },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" }
+        }
+      }
+    },
+    "/incidents/{incidentId}": {
+      "get": {
+        "operationId": "getIncident",
+        "summary": "Get an incident",
+        "tags": ["Incidents"],
+        "parameters": [
+          { "name": "incidentId", "in": "path", "required": true, "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": { "description": "The incident.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Incident" } } } },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      },
+      "patch": {
+        "operationId": "updateIncident",
+        "summary": "Update an incident",
+        "tags": ["Incidents"],
+        "parameters": [
+          { "name": "incidentId", "in": "path", "required": true, "schema": { "type": "string" } }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "title": { "type": "string" },
+                  "status": { "type": "string", "enum": ["acknowledged", "investigating", "mitigated", "resolved"] },
+                  "severity": { "type": "string", "enum": ["sev1", "sev2", "sev3"] },
+                  "description": { "type": "string" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "Updated incident.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Incident" } } } },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      }
+    },
+    "/tokens": {
+      "get": {
+        "operationId": "listTokens",
+        "summary": "List API tokens",
+        "description": "Returns all API tokens in the workspace. Token values are not returned in list responses.",
+        "tags": ["Tokens"],
+        "parameters": [
+          { "$ref": "#/components/parameters/limit" },
+          { "$ref": "#/components/parameters/cursor" }
+        ],
+        "responses": {
+          "200": {
+            "description": "List of tokens.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": { "type": "array", "items": { "$ref": "#/components/schemas/Token" } },
+                    "meta": { "$ref": "#/components/schemas/PaginationMeta" }
+                  }
+                }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" }
+        }
+      },
+      "post": {
+        "operationId": "createToken",
+        "summary": "Create an API token",
+        "description": "Creates a new API token. The raw token value is only returned once in the response body.",
+        "tags": ["Tokens"],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/TokenCreate" } } }
+        },
+        "responses": {
+          "201": {
+            "description": "Token created. Store the `token` value — it will not be shown again.",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Token" } } }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" }
+        }
+      }
+    },
+    "/tokens/{tokenId}": {
+      "delete": {
+        "operationId": "revokeToken",
+        "summary": "Revoke a token",
+        "description": "Immediately revokes the token. All in-flight requests using this token will receive `401 Unauthorized`.",
+        "tags": ["Tokens"],
+        "parameters": [
+          { "name": "tokenId", "in": "path", "required": true, "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "204": { "description": "Token revoked." },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      }
+    },
+    "/webhooks": {
+      "get": {
+        "operationId": "listWebhooks",
+        "summary": "List webhooks",
+        "tags": ["Webhooks"],
+        "parameters": [
+          { "$ref": "#/components/parameters/limit" },
+          { "$ref": "#/components/parameters/cursor" }
+        ],
+        "responses": {
+          "200": {
+            "description": "List of webhook endpoints.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": { "type": "array", "items": { "$ref": "#/components/schemas/Webhook" } },
+                    "meta": { "$ref": "#/components/schemas/PaginationMeta" }
+                  }
+                }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" }
+        }
+      },
+      "post": {
+        "operationId": "createWebhook",
+        "summary": "Create a webhook",
+        "tags": ["Webhooks"],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/WebhookCreate" } } }
+        },
+        "responses": {
+          "201": {
+            "description": "Webhook created.",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Webhook" } } }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" }
+        }
+      }
+    },
+    "/webhooks/{webhookId}": {
+      "patch": {
+        "operationId": "updateWebhook",
+        "summary": "Update a webhook",
+        "tags": ["Webhooks"],
+        "parameters": [
+          { "name": "webhookId", "in": "path", "required": true, "schema": { "type": "string" } }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": { "type": "string" },
+                  "events": { "type": "array", "items": { "type": "string" } },
+                  "enabled": { "type": "boolean" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "Updated webhook.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Webhook" } } } },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      },
+      "delete": {
+        "operationId": "deleteWebhook",
+        "summary": "Delete a webhook",
+        "tags": ["Webhooks"],
+        "parameters": [
+          { "name": "webhookId", "in": "path", "required": true, "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "204": { "description": "Webhook deleted." },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      }
+    },
+    "/webhooks/{webhookId}/test": {
+      "post": {
+        "operationId": "testWebhook",
+        "summary": "Send a test event",
+        "description": "Sends a synthetic event to the webhook endpoint to verify delivery.",
+        "tags": ["Webhooks"],
+        "parameters": [
+          { "name": "webhookId", "in": "path", "required": true, "schema": { "type": "string" } }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["event_type"],
+                "properties": {
+                  "event_type": {
+                    "type": "string",
+                    "enum": ["network.created", "network.active", "alert.firing", "alert.resolved", "incident.created"],
+                    "example": "alert.firing"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Test delivery result.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": { "type": "string", "enum": ["delivered", "failed"], "example": "delivered" },
+                    "response_code": { "type": "integer", "example": 200 },
+                    "latency_ms": { "type": "integer", "example": 142 }
+                  }
+                }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      }
+    }
+  }
+}

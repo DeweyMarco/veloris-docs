@@ -1,0 +1,284 @@
+---
+title: "SDKs"
+description: "Official Veloris SDKs for Python, Node.js/TypeScript, and Go."
+---
+
+Veloris provides first-party SDKs that wrap the REST API with idiomatic interfaces, automatic retries, and typed responses.
+
+<CardGroup cols={3}>
+  <Card title="Python" icon="python" href="#python">
+    `veloris` — supports Python 3.9+
+  </Card>
+  <Card title="Node.js / TypeScript" icon="square-js" href="#nodejs--typescript">
+    `@veloris/sdk` — CJS and ESM, full TypeScript types
+  </Card>
+  <Card title="Go" icon="code" href="#go">
+    `veloris-go` — Go 1.21+, context-aware
+  </Card>
+</CardGroup>
+
+## Python
+
+### Installation
+
+```bash
+pip install veloris
+```
+
+### Initialization
+
+```python
+import veloris
+
+# From an environment variable (recommended)
+client = veloris.Client()  # reads VELORIS_TOKEN from env
+
+# Or pass the token directly
+client = veloris.Client(token="vt_live_xxxxxxxxxxxxxxxxxxxx")
+
+# Point to staging
+client = veloris.Client(
+    token="vt_test_xxxxxxxxxxxxxxxxxxxx",
+    base_url="https://api.staging.veloris.io/v1",
+)
+```
+
+### Usage examples
+
+```python
+# List all virtual networks
+networks = client.networks.list()
+for net in networks:
+    print(net.id, net.name, net.status)
+
+# Create a network
+network = client.networks.create(
+    name="prod-eu-west",
+    region="eu-west-1",
+    cidr="10.10.0.0/16",
+    cloud_provider="aws",
+)
+
+# Query metrics (PromQL)
+result = client.metrics.query(
+    query='rate(http_requests_total{job="api"}[5m])',
+)
+print(result.data.result)
+
+# Create an alert rule
+alert = client.alerts.create(
+    name="High error rate",
+    expr='rate(http_errors_total[5m]) > 0.01',
+    for_duration="5m",
+    severity="critical",
+    notification_channel_ids=["nc_01j8xxxx"],
+)
+```
+
+### Pagination
+
+The SDK handles pagination automatically using Python iterators:
+
+```python
+# Automatically pages through all results
+for network in client.networks.list_all():
+    print(network.id)
+
+# Manual pagination
+page = client.networks.list(limit=25)
+while page.has_next:
+    page = page.next_page()
+```
+
+### Error handling
+
+```python
+from veloris.exceptions import (
+    AuthenticationError,
+    NotFoundError,
+    RateLimitError,
+    VelorisError,
+)
+
+try:
+    network = client.networks.get("vnet_does_not_exist")
+except NotFoundError as e:
+    print(f"Not found: {e.message}")
+except RateLimitError as e:
+    print(f"Rate limited. Retry after {e.retry_after}s")
+except VelorisError as e:
+    print(f"API error {e.status_code}: {e.message}")
+```
+
+---
+
+## Node.js / TypeScript
+
+### Installation
+
+```bash
+npm install @veloris/sdk
+# or
+yarn add @veloris/sdk
+```
+
+### Initialization
+
+```typescript
+import Veloris from "@veloris/sdk";
+
+// From an environment variable (recommended)
+const client = new Veloris(); // reads VELORIS_TOKEN from env
+
+// Or pass the token directly
+const client = new Veloris({
+  token: "vt_live_xxxxxxxxxxxxxxxxxxxx",
+});
+
+// Point to staging
+const client = new Veloris({
+  token: "vt_test_xxxxxxxxxxxxxxxxxxxx",
+  baseURL: "https://api.staging.veloris.io/v1",
+});
+```
+
+### Usage examples
+
+```typescript
+// List virtual networks
+const networks = await client.networks.list();
+networks.data.forEach((net) => console.log(net.id, net.name));
+
+// Create a network
+const network = await client.networks.create({
+  name: "prod-eu-west",
+  region: "eu-west-1",
+  cidr: "10.10.0.0/16",
+  cloudProvider: "aws",
+});
+
+// Query a metric range (last hour, 1m resolution)
+const result = await client.metrics.queryRange({
+  query: 'rate(http_requests_total{job="api"}[5m])',
+  start: new Date(Date.now() - 3600_000).toISOString(),
+  end: new Date().toISOString(),
+  step: "60s",
+});
+
+// Create an alert
+const alert = await client.alerts.create({
+  name: "High error rate",
+  expr: "rate(http_errors_total[5m]) > 0.01",
+  forDuration: "5m",
+  severity: "critical",
+  notificationChannelIds: ["nc_01j8xxxx"],
+});
+```
+
+### Auto-pagination
+
+```typescript
+// Async iterator over all networks
+for await (const network of client.networks.listAll()) {
+  console.log(network.id);
+}
+```
+
+---
+
+## Go
+
+### Installation
+
+```bash
+go get github.com/veloris/veloris-go
+```
+
+### Initialization
+
+```go
+package main
+
+import (
+    "context"
+    "os"
+
+    veloris "github.com/veloris/veloris-go"
+)
+
+func main() {
+    // From an environment variable (recommended)
+    client := veloris.NewClient(os.Getenv("VELORIS_TOKEN"))
+
+    // With options
+    client := veloris.NewClient(
+        os.Getenv("VELORIS_TOKEN"),
+        veloris.WithBaseURL("https://api.staging.veloris.io/v1"),
+        veloris.WithTimeout(30*time.Second),
+    )
+}
+```
+
+### Usage examples
+
+```go
+ctx := context.Background()
+
+// List virtual networks
+networks, err := client.Networks.List(ctx, &veloris.NetworkListParams{
+    Limit: veloris.Int(25),
+})
+if err != nil {
+    log.Fatal(err)
+}
+for _, net := range networks.Data {
+    fmt.Println(net.ID, net.Name)
+}
+
+// Create a network
+network, err := client.Networks.Create(ctx, &veloris.NetworkCreateParams{
+    Name:          "prod-eu-west",
+    Region:        "eu-west-1",
+    CIDR:          "10.10.0.0/16",
+    CloudProvider: "aws",
+})
+
+// Query a metric
+result, err := client.Metrics.Query(ctx, &veloris.MetricsQueryParams{
+    Query: `rate(http_requests_total{job="api"}[5m])`,
+})
+```
+
+### Error handling
+
+```go
+import "github.com/veloris/veloris-go/veloriserror"
+
+network, err := client.Networks.Get(ctx, "vnet_does_not_exist")
+if err != nil {
+    var apiErr *veloriserror.APIError
+    if errors.As(err, &apiErr) {
+        fmt.Printf("API error %d: %s\n", apiErr.StatusCode, apiErr.Message)
+    }
+}
+```
+
+---
+
+## SDK configuration reference
+
+All SDKs support these configuration options:
+
+| Option | Env var | Default | Description |
+|--------|---------|---------|-------------|
+| `token` | `VELORIS_TOKEN` | — | Bearer token for authentication |
+| `base_url` / `baseURL` / `BaseURL` | `VELORIS_BASE_URL` | `https://api.veloris.io/v1` | API base URL |
+| `timeout` | — | `30s` | Per-request timeout |
+| `max_retries` | — | `3` | Number of retries on 429 / 5xx |
+| `retry_delay` | — | `500ms` | Base delay for exponential backoff |
+
+## Community and third-party
+
+- **Terraform provider**: [`terraform-provider-veloris`](https://registry.terraform.io/providers/veloris/veloris)
+- **Pulumi provider**: [`@veloris/pulumi`](https://www.pulumi.com/registry/packages/veloris/)
+- **GitHub Actions**: [`veloris/setup-veloris`](https://github.com/marketplace/actions/setup-veloris)

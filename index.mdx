@@ -1,0 +1,95 @@
+---
+title: "Veloris Platform"
+description: "Cloud networking and observability infrastructure for engineering teams at scale."
+---
+
+<img
+  className="block dark:hidden"
+  src="/images/hero-light.png"
+  alt="Veloris Platform"
+  noZoom
+/>
+<img
+  className="hidden dark:block"
+  src="/images/hero-dark.png"
+  alt="Veloris Platform"
+  noZoom
+/>
+
+## What is Veloris?
+
+Veloris is a B2B infrastructure platform that gives engineering teams programmatic control over their cloud networking fabric and observability pipeline — from a single, unified API.
+
+<CardGroup cols={2}>
+  <Card
+    title="VeloNet"
+    icon="network"
+    href="/networking/overview"
+  >
+    Programmable virtual networking across AWS, GCP, and Azure. Create VNets, manage routes, and set up cross-cloud peering in minutes.
+  </Card>
+  <Card
+    title="VeloWatch"
+    icon="chart-line"
+    href="/observability/overview"
+  >
+    Full-stack observability with Prometheus-compatible metrics, OpenTelemetry traces, structured logs, and intelligent alerting.
+  </Card>
+  <Card
+    title="API Reference"
+    icon="square-terminal"
+    href="/api-reference/overview"
+  >
+    RESTful API with Bearer authentication, predictable resource modeling, and SDKs for Python, Node.js, and Go.
+  </Card>
+  <Card
+    title="Quickstart"
+    icon="rocket"
+    href="/quickstart"
+  >
+    Get your first virtual network running and metrics flowing in under five minutes.
+  </Card>
+</CardGroup>
+
+## Core concepts
+
+<CardGroup cols={3}>
+  <Card title="Virtual Networks" icon="layers" href="/networking/virtual-networks">
+    Isolated Layer-3 networks with configurable CIDR blocks deployed across one or more cloud regions.
+  </Card>
+  <Card title="Routing" icon="route" href="/networking/routing">
+    BGP and static route management with per-VNet route tables and propagation controls.
+  </Card>
+  <Card title="Peering" icon="git-merge" href="/networking/peering">
+    Low-latency VNet-to-VNet connectivity, including cross-cloud and cross-account peering.
+  </Card>
+  <Card title="Metrics" icon="activity" href="/observability/metrics">
+    Prometheus-compatible time-series storage with PromQL query support and remote_write ingestion.
+  </Card>
+  <Card title="Traces" icon="workflow" href="/observability/traces">
+    Distributed tracing via OpenTelemetry with tail-based sampling and flame graph visualization.
+  </Card>
+  <Card title="Alerting" icon="bell" href="/observability/alerting">
+    PromQL-based alert rules with PagerDuty, Slack, email, and webhook notification channels.
+  </Card>
+</CardGroup>
+
+## Explore by role
+
+<Tabs>
+  <Tab title="Platform engineer">
+    Start with [VeloNet concepts](/networking/overview) to understand how virtual networks, route tables, and peering work. Then follow the [multi-region deployment guide](/guides/multi-region-deployment) to build a production-grade topology.
+  </Tab>
+  <Tab title="SRE / Observability">
+    Set up [metrics ingestion](/observability/metrics) via Prometheus `remote_write` or the OTLP endpoint, configure [distributed tracing](/observability/traces) with OpenTelemetry, and build [alert rules](/observability/alerting) backed by PagerDuty escalation.
+  </Tab>
+  <Tab title="Developer / API integrator">
+    Install an [SDK](/getting-started/sdks), generate an [API token](/getting-started/authentication), and explore the [interactive API reference](/api-reference/overview) to start building against the Veloris API.
+  </Tab>
+</Tabs>
+
+## System status
+
+<Note>
+  All systems operational. Monitor real-time uptime and incident history at [status.veloris.io](https://status.veloris.io).
+</Note>

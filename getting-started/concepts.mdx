@@ -1,0 +1,144 @@
+---
+title: "Core concepts"
+description: "Key building blocks of the Veloris Platform — organizations, workspaces, VNets, observability, and more."
+---
+
+Understanding the Veloris data model will help you design integrations and infrastructure that map cleanly to your existing environments.
+
+## Organization and workspace hierarchy
+
+```
+Organization
+└── Workspace (e.g. "production", "staging", "dev")
+    ├── VeloNet resources (networks, routes, peering)
+    └── VeloWatch resources (metrics, traces, alerts)
+```
+
+| Concept | Description |
+|---------|-------------|
+| **Organization** | Top-level entity representing your company. Manages billing, SSO, and global settings. |
+| **Workspace** | An isolated environment within an organization. Resources in one workspace cannot directly access resources in another unless explicitly connected. |
+
+<Note>
+  Most engineering teams use one workspace per environment tier (e.g. `production`, `staging`, `development`).
+</Note>
+
+## VeloNet concepts
+
+### Virtual network (VNet)
+
+A VNet is an isolated Layer-3 network with a private CIDR block. VNets are the fundamental unit of networking in Veloris.
+
+- Each VNet is bound to a single **cloud provider** and **region**.
+- VNets in the same workspace can be peered to allow traffic routing between them.
+- VNets are fully programmable — create, delete, and modify them via API or Terraform.
+
+### Route table
+
+Every VNet has an associated route table that controls how traffic is forwarded. Routes can be:
+
+- **Static**: manually configured next-hop entries
+- **BGP**: dynamically learned routes via Border Gateway Protocol
+
+### Peering connection
+
+A peering connection links two VNets so that traffic can flow between them without traversing the public internet. Veloris supports:
+
+- **Same-region peering**: lowest latency
+- **Cross-region peering**: within the same cloud provider
+- **Cross-cloud peering**: between VNets on different cloud providers (AWS ↔ GCP, etc.)
+
+### Gateway
+
+Gateways handle ingress/egress traffic at the edge of a VNet:
+
+| Type | Description |
+|------|-------------|
+| **Internet gateway** | Provides outbound internet access and allows inbound connections from public IPs |
+| **NAT gateway** | Allows outbound internet traffic without exposing private IPs |
+| **Transit gateway** | Connects multiple VNets via a hub-and-spoke topology |
+| **VPN gateway** | Establishes encrypted tunnels to on-premises networks |
+
+## VeloWatch concepts
+
+### Metrics
+
+Metrics are numeric time-series measurements about your systems. Veloris stores metrics in a Prometheus-compatible backend and supports the full PromQL query language.
+
+**Metric types:**
+
+| Type | Description | Example |
+|------|-------------|---------|
+| **Counter** | Monotonically increasing value | `http_requests_total` |
+| **Gauge** | Value that can increase or decrease | `memory_usage_bytes` |
+| **Histogram** | Distribution of values with configurable buckets | `request_duration_seconds` |
+| **Summary** | Pre-computed quantiles | `rpc_duration_seconds` |
+
+### Traces
+
+Traces capture the end-to-end journey of a request through distributed systems. Each trace is composed of **spans** — individual units of work with start/end timestamps and metadata.
+
+Veloris is fully compatible with the [OpenTelemetry](https://opentelemetry.io) specification and accepts traces over:
+
+- **OTLP/HTTP** (`https://ingest.veloris.io/v1/otlp/traces`)
+- **OTLP/gRPC** (`grpc://ingest.veloris.io:4317`)
+
+### Logs
+
+Structured log lines associated with a workspace. Logs can be correlated with traces via `trace_id` and `span_id` fields to enable unified observability across all three pillars.
+
+### Alert rule
+
+An alert rule evaluates a PromQL expression on a configurable interval. When the expression crosses a threshold, Veloris fires the alert and routes it to one or more **notification channels**.
+
+**Alert lifecycle:**
+
+```
+pending → firing → resolved
+```
+
+| State | Description |
+|-------|-------------|
+| `pending` | Condition is met but hasn't exceeded the `for` duration yet |
+| `firing` | Condition has been met for longer than the `for` duration |
+| `resolved` | Condition is no longer met |
+
+### Notification channel
+
+A notification channel defines where alert notifications are sent:
+
+- **PagerDuty** (incident escalation)
+- **Slack** (channel messages)
+- **Email**
+- **Webhook** (custom HTTP endpoint)
+- **OpsGenie**
+
+## Data model overview
+
+```mermaid
+graph TD
+    Org[Organization] --> WS[Workspace]
+    WS --> VN[VNet]
+    WS --> RT[Route Table]
+    WS --> PC[Peering Connection]
+    WS --> AR[Alert Rule]
+    WS --> NC[Notification Channel]
+    VN --> RT
+    AR --> NC
+```
+
+## Resource IDs
+
+All Veloris resources use stable, collision-resistant IDs with a typed prefix:
+
+| Prefix | Resource type |
+|--------|---------------|
+| `vnet_` | Virtual network |
+| `route_` | Route |
+| `peer_` | Peering connection |
+| `gw_` | Gateway |
+| `alert_` | Alert rule |
+| `inc_` | Incident |
+| `tok_` | API token |
+| `sa_` | Service account |
+| `wh_` | Webhook |

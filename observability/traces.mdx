@@ -1,0 +1,209 @@
+---
+title: "Traces"
+description: "OpenTelemetry-native distributed tracing — instrument your services, ingest spans, and query with TraceQL."
+---
+
+VeloWatch's tracing backend ingests OpenTelemetry spans via OTLP and provides flame graph visualization, TraceQL querying, and automatic correlation with metrics and logs.
+
+## How tracing works
+
+1. **Instrument** your services with OpenTelemetry SDKs to emit spans.
+2. **Collect** spans with an OpenTelemetry Collector and **export** to VeloWatch.
+3. **Query** traces by service, latency, attributes, or error status using TraceQL.
+
+## Instrumenting your services
+
+### Auto-instrumentation (recommended)
+
+OpenTelemetry provides zero-code auto-instrumentation for common frameworks.
+
+<Tabs>
+  <Tab title="Python">
+    ```bash
+    pip install opentelemetry-distro opentelemetry-exporter-otlp
+    opentelemetry-bootstrap -a install
+    ```
+
+    ```bash
+    OTEL_SERVICE_NAME=my-api \
+    OTEL_EXPORTER_OTLP_ENDPOINT=https://ingest.veloris.io/v1/otlp \
+    OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer vt_live_xxxxxxxxxxxxxxxxxxxx" \
+    opentelemetry-instrument python app.py
+    ```
+  </Tab>
+  <Tab title="Node.js">
+    ```bash
+    npm install @opentelemetry/auto-instrumentations-node \
+                @opentelemetry/exporter-trace-otlp-http
+    ```
+
+    ```javascript
+    // tracing.js — load before your app
+    const { NodeSDK } = require("@opentelemetry/sdk-node");
+    const { getNodeAutoInstrumentations } = require("@opentelemetry/auto-instrumentations-node");
+    const { OTLPTraceExporter } = require("@opentelemetry/exporter-trace-otlp-http");
+
+    const sdk = new NodeSDK({
+      serviceName: "my-api",
+      traceExporter: new OTLPTraceExporter({
+        url: "https://ingest.veloris.io/v1/otlp/traces",
+        headers: { Authorization: "Bearer vt_live_xxxxxxxxxxxxxxxxxxxx" },
+      }),
+      instrumentations: [getNodeAutoInstrumentations()],
+    });
+
+    sdk.start();
+    ```
+  </Tab>
+  <Tab title="Go">
+    ```go
+    import (
+        "go.opentelemetry.io/otel"
+        "go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp"
+        "go.opentelemetry.io/otel/sdk/trace"
+    )
+
+    func initTracer(ctx context.Context) (*trace.TracerProvider, error) {
+        exporter, err := otlptracehttp.New(ctx,
+            otlptracehttp.WithEndpoint("ingest.veloris.io"),
+            otlptracehttp.WithHeaders(map[string]string{
+                "Authorization": "Bearer vt_live_xxxxxxxxxxxxxxxxxxxx",
+            }),
+        )
+        if err != nil {
+            return nil, err
+        }
+        tp := trace.NewTracerProvider(
+            trace.WithBatcher(exporter),
+            trace.WithResource(resource.NewWithAttributes(
+                semconv.SchemaURL,
+                semconv.ServiceName("my-api"),
+            )),
+        )
+        otel.SetTracerProvider(tp)
+        return tp, nil
+    }
+    ```
+  </Tab>
+</Tabs>
+
+### Via OpenTelemetry Collector
+
+For production deployments, run an OTel Collector as a sidecar or DaemonSet:
+
+```yaml otel-collector.yaml
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 0.0.0.0:4317
+      http:
+        endpoint: 0.0.0.0:4318
+
+processors:
+  batch:
+    timeout: 1s
+    send_batch_size: 1024
+  resourcedetection:
+    detectors: [env, system, docker, k8snode]
+
+exporters:
+  otlphttp/velowatch:
+    endpoint: "https://ingest.veloris.io/v1/otlp"
+    headers:
+      Authorization: "Bearer vt_live_xxxxxxxxxxxxxxxxxxxx"
+
+service:
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [resourcedetection, batch]
+      exporters: [otlphttp/velowatch]
+```
+
+## Sampling
+
+High-volume services should use **tail-based sampling** to reduce costs while preserving complete traces for errors and slow requests.
+
+VeloWatch supports receiving head-sampled and tail-sampled traces. For tail-based sampling, configure the [OTel Collector tail sampler](https://github.com/open-telemetry/opentelemetry-collector-contrib/tree/main/processor/tailsamplingprocessor):
+
+```yaml
+processors:
+  tail_sampling:
+    decision_wait: 10s
+    num_traces: 100000
+    policies:
+      - name: errors
+        type: status_code
+        status_code: { status_codes: [ERROR] }
+      - name: slow-requests
+        type: latency
+        latency: { threshold_ms: 500 }
+      - name: sample-10pct
+        type: probabilistic
+        probabilistic: { sampling_percentage: 10 }
+```
+
+## Querying traces
+
+### TraceQL
+
+TraceQL is VeloWatch's query language for traces (compatible with Grafana Tempo):
+
+```bash
+curl -G https://api.veloris.io/v1/traces/search \
+  -H "Authorization: Bearer $VELORIS_TOKEN" \
+  --data-urlencode 'q={ .service.name = "api" && status = error }' \
+  --data-urlencode 'start=2025-04-13T09:00:00Z' \
+  --data-urlencode 'end=2025-04-13T10:00:00Z' \
+  --data-urlencode 'limit=20'
+```
+
+**TraceQL examples:**
+
+```
+# All traces from the payments service with errors
+{ .service.name = "payments" && status = error }
+
+# Traces slower than 2 seconds
+{ duration > 2s }
+
+# Traces containing a specific span attribute
+{ span.http.route = "/api/v1/orders" && duration > 500ms }
+
+# Traces with high span counts (complex requests)
+{ rootName = "POST /checkout" } | count() > 50
+```
+
+### Get a trace by ID
+
+```bash
+curl https://api.veloris.io/v1/traces/01j8xxxxxxxxxxxxxxxxxxxx \
+  -H "Authorization: Bearer $VELORIS_TOKEN"
+```
+
+## Correlating traces with metrics and logs
+
+VeloWatch automatically links traces to:
+
+- **Metrics**: via `service.name` and `service.instance.id` resource attributes
+- **Logs**: via `trace_id` and `span_id` fields in log lines
+
+To enable log correlation, configure your logging library to inject trace context:
+
+```python
+import logging
+from opentelemetry import trace
+
+class TraceContextFilter(logging.Filter):
+    def filter(self, record):
+        span = trace.get_current_span()
+        ctx = span.get_span_context()
+        record.trace_id = format(ctx.trace_id, "032x") if ctx.is_valid else ""
+        record.span_id = format(ctx.span_id, "016x") if ctx.is_valid else ""
+        return True
+```
+
+## Span retention
+
+Spans older than the workspace's retention policy are automatically purged. The default retention is 30 days. Adjust under **Settings → Data Retention**.

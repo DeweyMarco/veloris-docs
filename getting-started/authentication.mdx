@@ -1,0 +1,173 @@
+---
+title: "Authentication"
+description: "API tokens, scopes, service accounts, and best practices for authenticating with the Veloris API."
+---
+
+The Veloris API uses **Bearer token authentication**. Every request must include a valid API token in the `Authorization` header.
+
+```http
+Authorization: Bearer vt_live_xxxxxxxxxxxxxxxxxxxx
+```
+
+## Token types
+
+<CardGroup cols={2}>
+  <Card title="Personal tokens" icon="user">
+    Tied to your user account. Use for local development and testing. Tokens inherit your user's permissions.
+  </Card>
+  <Card title="Service account tokens" icon="bot">
+    Tied to a service account, not a person. Use for CI/CD pipelines, automation, and production integrations.
+  </Card>
+</CardGroup>
+
+### Token prefixes
+
+| Prefix | Environment |
+|--------|-------------|
+| `vt_live_` | Production |
+| `vt_test_` | Sandbox / staging |
+
+<Warning>
+  Test tokens only work against `https://api.staging.veloris.io/v1`. Using a test token against the production endpoint returns `401 Unauthorized`.
+</Warning>
+
+## Creating a token
+
+### Via the dashboard
+
+1. Open **Settings → API Tokens** in the [Veloris dashboard](https://app.veloris.io/settings/tokens).
+2. Click **New token**.
+3. Set a descriptive name (e.g. `github-actions-deploy`).
+4. Select one or more scopes (see table below).
+5. Optionally set an expiry date.
+6. Click **Create** and copy the token.
+
+<Note>
+  Tokens are only shown once at creation time. Store them in a secrets manager immediately.
+</Note>
+
+### Via the API
+
+```bash
+curl -X POST https://api.veloris.io/v1/tokens \
+  -H "Authorization: Bearer $VELORIS_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "github-actions-deploy",
+    "scopes": ["network:read", "network:write"],
+    "expires_at": "2026-04-13T00:00:00Z"
+  }'
+```
+
+## Token scopes
+
+Scopes follow the format `resource:action`. Grant only the scopes your integration needs.
+
+| Scope | Description |
+|-------|-------------|
+| `network:read` | Read virtual networks, routes, and peering connections |
+| `network:write` | Create, update, and delete network resources |
+| `observability:read` | Query metrics, traces, and logs |
+| `observability:write` | Push metrics and traces; manage alert rules |
+| `incident:read` | View incidents |
+| `incident:write` | Create and update incidents |
+| `token:read` | List API tokens |
+| `token:write` | Create and revoke API tokens |
+| `webhook:read` | List webhook endpoints |
+| `webhook:write` | Create and delete webhook endpoints |
+| `admin` | Full access to all resources and settings |
+
+<Tip>
+  Use the principle of least privilege. A token that only needs to push metrics should have `observability:write` — not `admin`.
+</Tip>
+
+## Service accounts
+
+Service accounts are machine identities that can be assigned roles and generate tokens independent of any user account. They are the recommended pattern for production integrations.
+
+### Create a service account
+
+```bash
+curl -X POST https://api.veloris.io/v1/service-accounts \
+  -H "Authorization: Bearer $VELORIS_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "terraform-provisioner",
+    "description": "Manages VeloNet resources via Terraform"
+  }'
+```
+
+### Assign a role
+
+```bash
+curl -X POST https://api.veloris.io/v1/service-accounts/sa_01j8xxxx/roles \
+  -H "Authorization: Bearer $VELORIS_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{ "role": "network-admin" }'
+```
+
+## Role-based access control (RBAC)
+
+Veloris uses RBAC at the workspace level. Each member or service account is assigned one built-in role or a custom role.
+
+| Role | Description |
+|------|-------------|
+| `viewer` | Read-only access to all resources |
+| `developer` | Read/write access to networking and observability resources |
+| `network-admin` | Full access to VeloNet resources |
+| `observability-admin` | Full access to VeloWatch resources |
+| `workspace-admin` | Full access to the workspace, including settings and billing |
+
+### Custom roles
+
+Custom roles let you define a precise set of allowed actions. Create them under **Settings → Roles** in the dashboard or via the API.
+
+```bash
+curl -X POST https://api.veloris.io/v1/roles \
+  -H "Authorization: Bearer $VELORIS_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "cicd-deployer",
+    "permissions": [
+      "network:read",
+      "network:write",
+      "observability:read"
+    ]
+  }'
+```
+
+## Token rotation
+
+Rotate tokens regularly to reduce exposure from leaked credentials.
+
+<Steps>
+  <Step title="Create a new token">
+    Create a replacement token with the same scopes as the token you intend to rotate.
+  </Step>
+  <Step title="Update all consumers">
+    Update every service, CI/CD pipeline, and secret store that uses the old token.
+  </Step>
+  <Step title="Revoke the old token">
+    ```bash
+    curl -X DELETE https://api.veloris.io/v1/tokens/tok_01j8xxxx \
+      -H "Authorization: Bearer $VELORIS_TOKEN"
+    ```
+  </Step>
+</Steps>
+
+## Error responses
+
+| Status | Cause |
+|--------|-------|
+| `401 Unauthorized` | Token missing, malformed, or revoked |
+| `403 Forbidden` | Token is valid but lacks the required scope |
+
+```json
+{
+  "error": {
+    "code": "INSUFFICIENT_SCOPE",
+    "message": "This token does not have the 'network:write' scope.",
+    "docs_url": "https://docs.veloris.io/getting-started/authentication"
+  }
+}
+```

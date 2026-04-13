@@ -1,0 +1,190 @@
+---
+title: "Multi-region deployment"
+description: "Deploy VeloNet networks across regions and cloud providers with hub-and-spoke topology."
+---
+
+This guide walks you through building a production-grade multi-region network topology using VeloNet: three regional VNets connected via a central transit hub with full-mesh peering and BGP route propagation.
+
+## Architecture overview
+
+```mermaid
+graph TD
+    HUB[Hub VNet\nTransit Gateway\n10.100.0.0/16]
+    USE1[us-east-1\n10.0.0.0/16]
+    EUW1[eu-west-1\n10.10.0.0/16]
+    APS1[ap-southeast-1\n10.20.0.0/16]
+
+    USE1 <-->|Peering| HUB
+    EUW1 <-->|Peering| HUB
+    APS1 <-->|Peering| HUB
+    ONPREM[On-premises\n192.168.0.0/16] <-->|VPN| HUB
+```
+
+In this topology:
+- Spoke VNets (`us-east-1`, `eu-west-1`, `ap-southeast-1`) peer with the hub
+- The transit gateway in the hub routes traffic between spokes
+- On-premises connectivity terminates at the hub's VPN gateway
+
+## Step 1: Create the hub VNet
+
+```bash
+curl -X POST https://api.veloris.io/v1/networks \
+  -H "Authorization: Bearer $VELORIS_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "hub",
+    "region": "us-east-1",
+    "cidr": "10.100.0.0/16",
+    "cloud_provider": "aws",
+    "tags": { "role": "hub", "env": "production" }
+  }'
+```
+
+Save the returned ID: `HUB_ID=vnet_01j8hub`
+
+## Step 2: Create spoke VNets
+
+Run these three requests in parallel:
+
+```bash
+# us-east-1 spoke
+curl -X POST https://api.veloris.io/v1/networks \
+  -H "Authorization: Bearer $VELORIS_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{ "name": "spoke-us-east-1", "region": "us-east-1", "cidr": "10.0.0.0/16", "cloud_provider": "aws", "tags": { "role": "spoke" } }'
+
+# eu-west-1 spoke
+curl -X POST https://api.veloris.io/v1/networks \
+  -H "Authorization: Bearer $VELORIS_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{ "name": "spoke-eu-west-1", "region": "eu-west-1", "cidr": "10.10.0.0/16", "cloud_provider": "aws", "tags": { "role": "spoke" } }'
+
+# ap-southeast-1 spoke
+curl -X POST https://api.veloris.io/v1/networks \
+  -H "Authorization: Bearer $VELORIS_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{ "name": "spoke-ap-southeast-1", "region": "ap-southeast-1", "cidr": "10.20.0.0/16", "cloud_provider": "aws", "tags": { "role": "spoke" } }'
+```
+
+Wait for all VNets to reach `status: active` before proceeding.
+
+## Step 3: Create a transit gateway on the hub
+
+```bash
+curl -X POST https://api.veloris.io/v1/networks/$HUB_ID/gateways \
+  -H "Authorization: Bearer $VELORIS_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "type": "transit",
+    "name": "prod-transit-gateway",
+    "config": {
+      "route_propagation": true,
+      "default_route_table": true
+    }
+  }'
+```
+
+Save the ID: `TGW_ID=gw_01j8tgw`
+
+## Step 4: Peer each spoke to the hub
+
+```bash
+# Spoke us-east-1 → hub
+curl -X POST https://api.veloris.io/v1/peerings \
+  -H "Authorization: Bearer $VELORIS_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "spoke-us-east-to-hub",
+    "source_network_id": "vnet_01j8use1",
+    "target_network_id": "'"$HUB_ID"'",
+    "allow_source_to_target": true,
+    "allow_target_to_source": true
+  }'
+
+# Repeat for eu-west-1 and ap-southeast-1 spokes
+```
+
+## Step 5: Add routes to spoke VNets
+
+Add a default route in each spoke pointing to the hub transit gateway for inter-spoke and on-premises traffic:
+
+```bash
+# In each spoke VNet, route all traffic (except local) through hub
+curl -X POST https://api.veloris.io/v1/networks/vnet_01j8use1/routes \
+  -H "Authorization: Bearer $VELORIS_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "destination": "0.0.0.0/0",
+    "next_hop_type": "peering",
+    "next_hop_id": "peer_01j8spoke-hub",
+    "description": "Default route via hub"
+  }'
+```
+
+## Step 6: Attach a VPN gateway for on-premises connectivity
+
+```bash
+curl -X POST https://api.veloris.io/v1/networks/$HUB_ID/gateways \
+  -H "Authorization: Bearer $VELORIS_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "type": "vpn",
+    "name": "onprem-vpn-gateway",
+    "config": {
+      "peer_ip": "203.0.113.1",
+      "pre_shared_key": "your-psk-here",
+      "bgp": {
+        "asn": 64512,
+        "peer_asn": 65001
+      }
+    }
+  }'
+```
+
+## Step 7: Verify connectivity
+
+Check route tables on each spoke to confirm routes are propagated:
+
+```bash
+curl "https://api.veloris.io/v1/networks/vnet_01j8use1/routes" \
+  -H "Authorization: Bearer $VELORIS_TOKEN"
+```
+
+You should see routes for all other spoke CIDRs and the on-premises CIDR (`192.168.0.0/16`) with `origin: bgp` or `origin: static`.
+
+## Terraform equivalent
+
+All of the above can be expressed declaratively with the Veloris Terraform provider:
+
+```hcl
+module "multi_region_network" {
+  source = "veloris/multi-region-network/veloris"
+
+  hub = {
+    name           = "hub"
+    region         = "us-east-1"
+    cidr           = "10.100.0.0/16"
+    cloud_provider = "aws"
+  }
+
+  spokes = [
+    { name = "spoke-us-east-1",     region = "us-east-1",     cidr = "10.0.0.0/16" },
+    { name = "spoke-eu-west-1",     region = "eu-west-1",     cidr = "10.10.0.0/16" },
+    { name = "spoke-ap-southeast-1", region = "ap-southeast-1", cidr = "10.20.0.0/16" },
+  ]
+}
+```
+
+## Network latency reference
+
+Approximate inter-region round-trip times over the Veloris backbone:
+
+| Route | Approx. RTT |
+|-------|-------------|
+| `us-east-1` ↔ `eu-west-1` | 75 ms |
+| `us-east-1` ↔ `ap-southeast-1` | 200 ms |
+| `eu-west-1` ↔ `ap-southeast-1` | 160 ms |
+
+<Tip>
+  For latency-sensitive workloads, deploy application replicas in each region and use DNS-based load balancing (e.g. Route 53 latency routing) to direct users to the nearest replica rather than routing all traffic through a single region.
+</Tip>

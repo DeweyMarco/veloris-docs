@@ -1,0 +1,158 @@
+---
+title: "Routing"
+description: "Configure per-VNet route tables with static routes and BGP dynamic routing."
+---
+
+Every VNet in VeloNet has an associated **route table** that controls how traffic is forwarded within and out of the network. Veloris supports both static routes and BGP (Border Gateway Protocol) for dynamic route propagation.
+
+## Route table overview
+
+A route table is automatically created alongside each VNet. It contains:
+
+- **System routes** — automatically managed by Veloris (VNet local traffic, peering routes)
+- **Custom routes** — defined by you (static routes, BGP-learned routes)
+
+System routes cannot be deleted or overridden.
+
+## Static routes
+
+Static routes are manually configured entries that forward traffic for a given destination CIDR to a specified next hop.
+
+### Add a static route
+
+```bash
+curl -X POST https://api.veloris.io/v1/networks/vnet_01j8xxxx/routes \
+  -H "Authorization: Bearer $VELORIS_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "destination": "192.168.1.0/24",
+    "next_hop_type": "gateway",
+    "next_hop_id": "gw_01j8xxxx",
+    "description": "Route to on-premises data center"
+  }'
+```
+
+**Next hop types:**
+
+| `next_hop_type` | Description |
+|----------------|-------------|
+| `gateway` | Route via a VeloNet gateway (internet, NAT, VPN, transit) |
+| `peering` | Route via a peering connection to another VNet |
+| `instance` | Route via a specific network interface (e.g. NVA) |
+| `blackhole` | Drop matching traffic (null route) |
+
+### List routes
+
+```bash
+curl "https://api.veloris.io/v1/networks/vnet_01j8xxxx/routes" \
+  -H "Authorization: Bearer $VELORIS_TOKEN"
+```
+
+```json
+{
+  "data": [
+    {
+      "id": "route_01j8xxxx",
+      "destination": "10.0.0.0/16",
+      "next_hop_type": "local",
+      "origin": "system",
+      "state": "active"
+    },
+    {
+      "id": "route_01j8yyyy",
+      "destination": "192.168.1.0/24",
+      "next_hop_type": "gateway",
+      "next_hop_id": "gw_01j8xxxx",
+      "origin": "static",
+      "description": "Route to on-premises data center",
+      "state": "active"
+    }
+  ]
+}
+```
+
+### Delete a static route
+
+```bash
+curl -X DELETE https://api.veloris.io/v1/networks/vnet_01j8xxxx/routes/route_01j8yyyy \
+  -H "Authorization: Bearer $VELORIS_TOKEN"
+```
+
+<Warning>
+  Only custom routes (origin `static` or `bgp`) can be deleted. System routes cannot be removed.
+</Warning>
+
+## BGP routing
+
+BGP enables dynamic route learning between your VeloNet networks and external systems (on-premises routers, third-party SD-WAN appliances). Veloris acts as a BGP peer.
+
+### Enable BGP on a VPN gateway
+
+```bash
+curl -X POST https://api.veloris.io/v1/networks/vnet_01j8xxxx/bgp \
+  -H "Authorization: Bearer $VELORIS_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "asn": 64512,
+    "peers": [
+      {
+        "peer_ip": "203.0.113.1",
+        "peer_asn": 65001,
+        "hold_time": 90,
+        "keepalive_time": 30,
+        "password": "s3cr3t"
+      }
+    ]
+  }'
+```
+
+### BGP session states
+
+| State | Description |
+|-------|-------------|
+| `idle` | Not attempting to connect |
+| `connect` | Attempting TCP connection to peer |
+| `active` | TCP connection failed; retrying |
+| `open_sent` | OPEN message sent |
+| `open_confirm` | Waiting for peer's KEEPALIVE |
+| `established` | Session is up and routes are being exchanged |
+
+### Route propagation
+
+BGP-learned routes are automatically added to the VNet's route table with origin `bgp`. You can configure route filters to control which prefixes are accepted or advertised:
+
+```bash
+curl -X POST https://api.veloris.io/v1/networks/vnet_01j8xxxx/bgp/policies \
+  -H "Authorization: Bearer $VELORIS_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "direction": "inbound",
+    "action": "permit",
+    "prefix": "192.168.0.0/16",
+    "le": 24
+  }'
+```
+
+## Route priority
+
+When multiple routes match a destination, Veloris selects the most specific (longest prefix match) first. For equal-prefix routes, priority is determined by origin:
+
+```
+local (system) > static > bgp
+```
+
+## Route object reference
+
+```json
+{
+  "id": "route_01j8yyyy",
+  "network_id": "vnet_01j8xxxx",
+  "destination": "192.168.1.0/24",
+  "next_hop_type": "gateway",
+  "next_hop_id": "gw_01j8xxxx",
+  "origin": "static",
+  "state": "active",
+  "description": "Route to on-premises data center",
+  "created_at": "2025-04-13T10:00:00Z"
+}
+```

@@ -1,0 +1,179 @@
+---
+title: "Quickstart"
+description: "Get your first virtual network running and metrics flowing in under five minutes."
+---
+
+This guide walks you through creating a virtual network with VeloNet and enabling metrics collection with VeloWatch using the Veloris API.
+
+## Prerequisites
+
+- A Veloris account ([sign up free](https://app.veloris.io/signup))
+- `curl` or an HTTP client installed
+
+## Step 1: Create an API token
+
+Navigate to **Settings → API Tokens** in the [Veloris dashboard](https://app.veloris.io/settings/tokens) and create a new token with `network:write` and `observability:write` scopes.
+
+Copy the token — it won't be shown again.
+
+```bash
+export VELORIS_TOKEN="vt_live_xxxxxxxxxxxxxxxxxxxx"
+```
+
+<Warning>
+  Store tokens in a secrets manager (e.g. AWS Secrets Manager, HashiCorp Vault). Never commit them to source control.
+</Warning>
+
+## Step 2: Install an SDK (optional)
+
+Skip ahead to Step 3 if you prefer raw HTTP. Otherwise, install the SDK for your language:
+
+<CodeGroup>
+  ```bash Python
+  pip install veloris
+  ```
+  ```bash Node.js
+  npm install @veloris/sdk
+  ```
+  ```bash Go
+  go get github.com/veloris/veloris-go
+  ```
+</CodeGroup>
+
+## Step 3: Create a virtual network
+
+<Steps>
+  <Step title="Define a VNet">
+    Create a virtual network in the `us-east-1` region with a `/16` CIDR block.
+
+    <Tabs>
+      <Tab title="cURL">
+        ```bash
+        curl -X POST https://api.veloris.io/v1/networks \
+          -H "Authorization: Bearer $VELORIS_TOKEN" \
+          -H "Content-Type: application/json" \
+          -d '{
+            "name": "prod-us-east",
+            "region": "us-east-1",
+            "cidr": "10.0.0.0/16",
+            "cloud_provider": "aws"
+          }'
+        ```
+      </Tab>
+      <Tab title="Python">
+        ```python
+        import veloris
+
+        client = veloris.Client(token="vt_live_xxxxxxxxxxxxxxxxxxxx")
+
+        network = client.networks.create(
+            name="prod-us-east",
+            region="us-east-1",
+            cidr="10.0.0.0/16",
+            cloud_provider="aws",
+        )
+
+        print(network.id)  # vnet_01j8...
+        ```
+      </Tab>
+      <Tab title="Node.js">
+        ```typescript
+        import Veloris from "@veloris/sdk";
+
+        const client = new Veloris({ token: "vt_live_xxxxxxxxxxxxxxxxxxxx" });
+
+        const network = await client.networks.create({
+          name: "prod-us-east",
+          region: "us-east-1",
+          cidr: "10.0.0.0/16",
+          cloudProvider: "aws",
+        });
+
+        console.log(network.id); // vnet_01j8...
+        ```
+      </Tab>
+    </Tabs>
+  </Step>
+
+  <Step title="Verify the network is active">
+    Poll the network until `status` is `active`. This typically takes 15–30 seconds.
+
+    ```bash
+    curl https://api.veloris.io/v1/networks/vnet_01j8xxxx \
+      -H "Authorization: Bearer $VELORIS_TOKEN"
+    ```
+
+    ```json
+    {
+      "id": "vnet_01j8xxxx",
+      "name": "prod-us-east",
+      "status": "active",
+      "region": "us-east-1",
+      "cidr": "10.0.0.0/16",
+      "cloud_provider": "aws",
+      "created_at": "2025-04-13T10:00:00Z"
+    }
+    ```
+  </Step>
+</Steps>
+
+## Step 4: Enable metrics collection
+
+Configure your application's Prometheus scrape job to remote-write to VeloWatch, or use the OTLP endpoint directly.
+
+```yaml prometheus.yml
+remote_write:
+  - url: "https://ingest.veloris.io/v1/metrics/remote_write"
+    authorization:
+      credentials: "vt_live_xxxxxxxxxxxxxxxxxxxx"
+    queue_config:
+      max_samples_per_send: 5000
+      max_shards: 10
+```
+
+<Tip>
+  You can also push metrics via the OTLP HTTP endpoint at `https://ingest.veloris.io/v1/otlp/metrics`. See [Metrics ingestion](/observability/metrics) for full details.
+</Tip>
+
+## Step 5: Query a metric
+
+Once data is flowing, query it with PromQL:
+
+```bash
+curl -G https://api.veloris.io/v1/metrics/query \
+  -H "Authorization: Bearer $VELORIS_TOKEN" \
+  --data-urlencode 'query=rate(http_requests_total[5m])' \
+  --data-urlencode 'time=2025-04-13T10:00:00Z'
+```
+
+```json
+{
+  "status": "success",
+  "data": {
+    "resultType": "vector",
+    "result": [
+      {
+        "metric": { "__name__": "http_requests_total", "job": "api" },
+        "value": [1712000000, "42.7"]
+      }
+    ]
+  }
+}
+```
+
+## Next steps
+
+<CardGroup cols={2}>
+  <Card title="Authentication" icon="key" href="/getting-started/authentication">
+    Learn about token scopes, service accounts, and RBAC.
+  </Card>
+  <Card title="VeloNet concepts" icon="network" href="/networking/overview">
+    Understand VNets, route tables, peering, and gateways.
+  </Card>
+  <Card title="Set up alerting" icon="bell" href="/observability/alerting">
+    Create PromQL-based alert rules with PagerDuty and Slack integrations.
+  </Card>
+  <Card title="Multi-region deployment" icon="globe" href="/guides/multi-region-deployment">
+    Deploy networks across regions and set up cross-region peering.
+  </Card>
+</CardGroup>

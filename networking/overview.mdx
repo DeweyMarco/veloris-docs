@@ -1,0 +1,98 @@
+---
+title: "VeloNet overview"
+description: "Programmable cloud networking fabric — virtual networks, routing, and peering across AWS, GCP, and Azure."
+---
+
+VeloNet is Veloris's cloud networking product. It gives platform and infrastructure teams a unified API to provision and manage virtual networks, configure routing, and connect environments across cloud providers and regions — without touching provider-specific consoles.
+
+## Architecture
+
+```mermaid
+graph LR
+    subgraph AWS us-east-1
+        VN1[VNet\nprod-us-east\n10.0.0.0/16]
+    end
+    subgraph AWS eu-west-1
+        VN2[VNet\nprod-eu-west\n10.10.0.0/16]
+    end
+    subgraph GCP us-central1
+        VN3[VNet\nprod-gcp-central\n10.20.0.0/16]
+    end
+    VN1 <-->|Cross-region peering| VN2
+    VN1 <-->|Cross-cloud peering| VN3
+    IGW1[Internet Gateway] --> VN1
+    VPN1[VPN Gateway\nOn-premises] --> VN1
+```
+
+## Key components
+
+<CardGroup cols={2}>
+  <Card title="Virtual Networks" icon="layers" href="/networking/virtual-networks">
+    Isolated Layer-3 networks with private CIDR blocks. The foundational unit of VeloNet.
+  </Card>
+  <Card title="Routing" icon="route" href="/networking/routing">
+    Per-VNet route tables with support for static routes and BGP dynamic routing.
+  </Card>
+  <Card title="Peering" icon="git-merge" href="/networking/peering">
+    Direct connectivity between VNets — same region, cross-region, or cross-cloud.
+  </Card>
+  <Card title="Gateways" icon="door-open" href="/networking/gateways">
+    Internet, NAT, transit, and VPN gateways at the edge of each VNet.
+  </Card>
+</CardGroup>
+
+## Supported cloud providers and regions
+
+| Cloud | Regions |
+|-------|---------|
+| **AWS** | `us-east-1`, `us-west-2`, `eu-west-1`, `eu-central-1`, `ap-southeast-1`, `ap-northeast-1` |
+| **GCP** | `us-central1`, `us-east1`, `europe-west1`, `asia-east1` |
+| **Azure** | `eastus`, `westeurope`, `southeastasia` |
+
+<Note>
+  Additional regions are added quarterly. Request priority support for a specific region at [veloris.io/regions](https://veloris.io/regions).
+</Note>
+
+## How VeloNet works
+
+When you create a VNet, Veloris provisions network infrastructure in the target cloud provider on your behalf. Veloris manages:
+
+- **CIDR allocation** — tracks IP ranges to prevent overlap across your workspace
+- **Route propagation** — automatically synchronizes route tables when peerings change
+- **State reconciliation** — continuously reconciles declared state with actual provider state
+- **Change audit log** — every mutation is recorded with actor, timestamp, and diff
+
+Your application infrastructure (EC2 instances, GKE nodes, AKS pods) can be deployed into VeloNet-managed VNets by specifying the VNet ID during provisioning, or by importing existing provider VPCs.
+
+## Resource lifecycle
+
+```
+creating → active → updating → active
+                 ↘
+                  deleting → deleted
+```
+
+| Status | Description |
+|--------|-------------|
+| `creating` | Veloris is provisioning the network in the target cloud provider |
+| `active` | Network is fully provisioned and ready for use |
+| `updating` | A configuration change is being applied |
+| `error` | Provisioning or update failed. Check `error_message` for details |
+| `deleting` | Network is being deprovisioned |
+| `deleted` | Network has been fully removed |
+
+## Quotas and limits
+
+Default per-workspace limits. Contact support to request increases.
+
+| Resource | Default limit |
+|----------|---------------|
+| Virtual networks per workspace | 50 |
+| Routes per route table | 200 |
+| Peering connections per VNet | 25 |
+| Gateways per VNet | 5 |
+
+## Related guides
+
+- [Multi-region deployment](/guides/multi-region-deployment)
+- [Terraform provider reference](https://registry.terraform.io/providers/veloris/veloris)

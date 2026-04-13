@@ -1,0 +1,97 @@
+---
+title: "VeloWatch overview"
+description: "Full-stack observability — Prometheus-compatible metrics, OpenTelemetry traces, structured logs, and intelligent alerting."
+---
+
+VeloWatch is Veloris's observability product. It provides a unified backend for metrics, distributed traces, and structured logs — all queryable through a single API and correlated by shared resource identifiers.
+
+## The three pillars
+
+<CardGroup cols={3}>
+  <Card title="Metrics" icon="activity" href="/observability/metrics">
+    Prometheus-compatible time-series storage with PromQL queries and `remote_write` ingestion.
+  </Card>
+  <Card title="Traces" icon="workflow" href="/observability/traces">
+    OpenTelemetry-native distributed tracing with tail-based sampling and flame graph views.
+  </Card>
+  <Card title="Alerting" icon="bell" href="/observability/alerting">
+    PromQL alert rules with PagerDuty, Slack, webhook, and email notification channels.
+  </Card>
+</CardGroup>
+
+## Architecture
+
+```mermaid
+graph LR
+    subgraph Ingestion
+        PW[Prometheus\nremote_write]
+        OTLP[OTLP/HTTP\nor gRPC]
+        LA[Log agents\nFluentd / Vector]
+    end
+    subgraph VeloWatch
+        ME[Metrics\nengine]
+        TE[Trace\nengine]
+        LE[Log\nengine]
+        AE[Alerting\nengine]
+    end
+    subgraph Query
+        API[Veloris API\nPromQL / TraceQL]
+        DASH[Dashboards]
+    end
+
+    PW --> ME
+    OTLP --> TE
+    OTLP --> ME
+    LA --> LE
+    ME --> AE
+    ME --> API
+    TE --> API
+    LE --> API
+    API --> DASH
+```
+
+## Ingestion endpoints
+
+| Signal | Protocol | Endpoint |
+|--------|----------|----------|
+| Metrics | Prometheus `remote_write` | `https://ingest.veloris.io/v1/metrics/remote_write` |
+| Metrics | OTLP/HTTP | `https://ingest.veloris.io/v1/otlp/metrics` |
+| Traces | OTLP/HTTP | `https://ingest.veloris.io/v1/otlp/traces` |
+| Traces | OTLP/gRPC | `grpc://ingest.veloris.io:4317` |
+| Logs | OTLP/HTTP | `https://ingest.veloris.io/v1/otlp/logs` |
+| Logs | HTTP (JSON) | `https://ingest.veloris.io/v1/logs` |
+
+All endpoints require Bearer token authentication using a token with the `observability:write` scope.
+
+## Data retention
+
+| Signal | Default retention | Max retention |
+|--------|------------------|---------------|
+| Metrics | 13 months | 5 years |
+| Traces | 30 days | 1 year |
+| Logs | 30 days | 1 year |
+
+Retention is configurable per workspace under **Settings → Data Retention**.
+
+## Correlation
+
+VeloWatch correlates signals using shared identifiers:
+
+- **`trace_id`** — links log lines to a specific trace
+- **`span_id`** — links a log line to a specific span
+- **`resource.service.name`** — groups metrics, traces, and logs by service
+- **`veloris.network_id`** — links observability data to a VeloNet VNet
+
+When a log line contains a `trace_id`, the VeloWatch UI automatically renders a link to the corresponding trace.
+
+## Workspace quotas
+
+| Resource | Default limit |
+|----------|---------------|
+| Active time series | 10M |
+| Trace spans ingested per day | 5B |
+| Log lines ingested per day | 50B |
+| Alert rules per workspace | 500 |
+| Notification channels | 50 |
+
+Contact your account team to request quota increases.

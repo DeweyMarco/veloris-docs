@@ -1,0 +1,138 @@
+---
+title: "Peering"
+description: "Connect VNets with private peering — same-region, cross-region, and cross-cloud."
+---
+
+Peering connections create direct, private L3 connectivity between two VNets, bypassing the public internet entirely. Traffic between peered VNets routes over Veloris's private backbone.
+
+## Peering types
+
+<CardGroup cols={3}>
+  <Card title="Same-region" icon="zap">
+    Both VNets in the same cloud region. Lowest latency, typically sub-millisecond.
+  </Card>
+  <Card title="Cross-region" icon="globe">
+    VNets in different regions within the same cloud provider. Higher latency but still private.
+  </Card>
+  <Card title="Cross-cloud" icon="cloud">
+    VNets on different cloud providers (e.g. AWS ↔ GCP). Routes over Veloris's dedicated inter-cloud fabric.
+  </Card>
+</CardGroup>
+
+## Create a peering connection
+
+```bash
+curl -X POST https://api.veloris.io/v1/peerings \
+  -H "Authorization: Bearer $VELORIS_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "prod-us-east-to-eu-west",
+    "source_network_id": "vnet_01j8xxxx",
+    "target_network_id": "vnet_01j8yyyy",
+    "allow_source_to_target": true,
+    "allow_target_to_source": true
+  }'
+```
+
+**Response:**
+
+```json
+{
+  "id": "peer_01j8kp3m4n5o6p7q8r9s0t1u",
+  "name": "prod-us-east-to-eu-west",
+  "status": "pending",
+  "source_network_id": "vnet_01j8xxxx",
+  "target_network_id": "vnet_01j8yyyy",
+  "peering_type": "cross_region",
+  "allow_source_to_target": true,
+  "allow_target_to_source": true,
+  "created_at": "2025-04-13T10:00:00Z"
+}
+```
+
+### Peering options
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `name` | string | Human-readable name |
+| `source_network_id` | string | ID of the initiating VNet |
+| `target_network_id` | string | ID of the target VNet |
+| `allow_source_to_target` | boolean | Whether traffic can flow from source → target |
+| `allow_target_to_source` | boolean | Whether traffic can flow from target → source |
+| `encryption` | boolean | Whether to encrypt inter-VNet traffic (default: `false` for same-region, `true` for cross-cloud) |
+
+## Peering lifecycle
+
+```
+pending → active
+       ↘
+        error
+```
+
+Cross-cloud peerings go through an additional `provisioning` state (typically 2–5 minutes) while Veloris provisions capacity on its backbone.
+
+| Status | Description |
+|--------|-------------|
+| `pending` | Peering request submitted; awaiting acceptance from both sides |
+| `provisioning` | Cross-cloud capacity being provisioned |
+| `active` | Peering is up and traffic can flow |
+| `error` | An error occurred. Check `error_message` |
+| `deleting` | Peering is being torn down |
+
+<Note>
+  For same-workspace peerings, acceptance is automatic. For cross-account peerings, the target workspace admin must accept the peering request via the dashboard or API.
+</Note>
+
+## Accept a peering request (cross-account)
+
+```bash
+curl -X POST https://api.veloris.io/v1/peerings/peer_01j8xxxx/accept \
+  -H "Authorization: Bearer $VELORIS_TOKEN"
+```
+
+## List peering connections
+
+```bash
+curl "https://api.veloris.io/v1/peerings?network_id=vnet_01j8xxxx" \
+  -H "Authorization: Bearer $VELORIS_TOKEN"
+```
+
+## Delete a peering
+
+```bash
+curl -X DELETE https://api.veloris.io/v1/peerings/peer_01j8xxxx \
+  -H "Authorization: Bearer $VELORIS_TOKEN"
+```
+
+Deleting a peering removes the associated routes from both VNets' route tables within 60 seconds.
+
+## CIDR overlap detection
+
+Veloris validates that source and target VNets have non-overlapping CIDRs before creating a peering. A `422 Unprocessable Entity` is returned if a conflict is detected:
+
+```json
+{
+  "error": {
+    "code": "CIDR_OVERLAP",
+    "message": "Source VNet (10.0.0.0/16) and target VNet (10.0.0.0/16) have overlapping CIDR blocks."
+  }
+}
+```
+
+## Transitive routing
+
+By default, peering is non-transitive: if VNet A peers with B, and B peers with C, traffic **cannot** flow directly from A to C through B.
+
+To enable transitive routing, use a **transit gateway**:
+
+```bash
+curl -X POST https://api.veloris.io/v1/networks/vnet_hub/gateways \
+  -H "Authorization: Bearer $VELORIS_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "type": "transit",
+    "name": "hub-transit-gateway"
+  }'
+```
+
+See the [multi-region deployment guide](/guides/multi-region-deployment) for a complete hub-and-spoke example.
